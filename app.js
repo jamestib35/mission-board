@@ -512,18 +512,54 @@
   $('#listBtn').addEventListener('click', function () { openList('list'); });
 
   // ---------- place search ----------
+  function kmBetween(a, b, c, d) {
+    var R = 6371, rad = Math.PI / 180, dLat = (c - a) * rad, dLon = (d - b) * rad;
+    var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a * rad) * Math.cos(c * rad) * Math.sin(dLon / 2) * Math.sin(dLon / 2);
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+  async function fetchJson(url, ms) {
+    var ctl = new AbortController(), timer = setTimeout(function () { ctl.abort(); }, ms || 10000);
+    try {
+      var res = await fetch(url, { headers: { 'Accept': 'application/json' }, signal: ctl.signal });
+      if (!res.ok) throw new Error('HTTP ' + res.status);
+      return await res.json();
+    } finally { clearTimeout(timer); }
+  }
+  async function findPlace(q) {
+    var c = map.getCenter(), cityName = Core.CITIES[activeCity].name, errs = [], list = [];
+    // 1) Photon (fast, built for apps), biased to where the map is looking
+    try {
+      var j = await fetchJson('https://photon.komoot.io/api/?limit=8&lang=en&lat=' + c.lat + '&lon=' + c.lng + '&q=' + encodeURIComponent(q + ' ' + cityName));
+      (j.features || []).forEach(function (f) {
+        if (f.properties && f.properties.countrycode && f.properties.countrycode !== 'IN') return;
+        list.push({ lat: f.geometry.coordinates[1], lon: f.geometry.coordinates[0] });
+      });
+    } catch (e) { errs.push('Photon: ' + e.message); }
+    // 2) Nominatim as a backup
+    if (!list.length) {
+      try {
+        var b = map.getBounds();
+        var r = await fetchJson('https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&countrycodes=in&viewbox=' + [b.getWest(), b.getNorth(), b.getEast(), b.getSouth()].join(',') + '&q=' + encodeURIComponent(q + ', ' + cityName));
+        r.forEach(function (x) { list.push({ lat: Number(x.lat), lon: Number(x.lon) }); });
+      } catch (e) { errs.push('Nominatim: ' + e.message); }
+    }
+    if (!list.length) { var err = new Error(errs.join(' | ')); err.noNet = errs.length >= 2; throw err; }
+    // prefer the closest hit to the current map view
+    list.sort(function (x, y) { return kmBetween(c.lat, c.lng, x.lat, x.lon) - kmBetween(c.lat, c.lng, y.lat, y.lon); });
+    return list[0];
+  }
   $('#searchBar').addEventListener('submit', async function (e) {
     e.preventDefault();
     var q = $('#q').value.trim(); if (!q) return;
+    toast('Searching...', 'ok', 1500);
     try {
-      var b = map.getBounds();
-      var url = 'https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&countrycodes=in&viewbox=' + [b.getWest(), b.getNorth(), b.getEast(), b.getSouth()].join(',') + '&q=' + encodeURIComponent(q + ', ' + Core.CITIES[activeCity].name);
-      var res = await fetch(url, { headers: { 'Accept': 'application/json' } });
-      var r = await res.json();
-      if (!r.length) { toast('No place found for "' + q + '"', 'warn'); return; }
-      map.setView([Number(r[0].lat), Number(r[0].lon)], 17, { animate: false });
+      var hit = await findPlace(q);
+      map.setView([hit.lat, hit.lon], 17, { animate: false });
       toast('Tap the map to drop a pin here', 'ok', 3000);
-    } catch (err) { toast('Search failed. Check your internet.', 'err'); }
+    } catch (err) {
+      if (err.noNet) toast('Search failed: ' + err.message, 'err', 8000);
+      else toast('No place found for "' + q + '". Try a landmark or area name.', 'warn');
+    }
   });
 
   // ---------- app updates (GitHub Releases) ----------
