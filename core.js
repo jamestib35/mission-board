@@ -1,0 +1,354 @@
+/* Mission Board core logic: pure functions + small API clients.
+   Works in the browser (global `Core`) and in Node (module.exports) so it can be unit tested. */
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.Core = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  var STATUS = { NEW: 'new', ACCEPTED: 'accepted', DONE: 'done', CANCELLED: 'cancelled' };
+
+  // Family roster. Phone numbers are NOT stored in the source (so the repo can be public); they arrive via the setup code.
+  var DEFAULT_PEOPLE = [
+    { id: 'sathish', name: 'Sathish', phone: '' },
+    { id: 'saina', name: 'Saina', phone: '' },
+    { id: 'neel', name: 'Neel', phone: '' },
+    { id: 'pranav', name: 'Pranav', phone: '' }
+  ];
+
+  // Cities the map jumps between.
+  var CITIES = {
+    blr: { key: 'blr', name: 'Bengaluru', lat: 12.9716, lng: 77.5946, zoom: 12 },
+    ktm: { key: 'ktm', name: 'Kottayam', lat: 9.5916, lng: 76.5222, zoom: 13 }
+  };
+  function distKm(a, b) {
+    var R = 6371, rad = Math.PI / 180;
+    var dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
+    var h = Math.sin(dLat / 2) * Math.sin(dLat / 2) + Math.cos(a.lat * rad) * Math.cos(b.lat * rad) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+  function nearestCity(lat, lng) {
+    var best = null;
+    Object.keys(CITIES).forEach(function (k) {
+      var d = distKm({ lat: lat, lng: lng }, CITIES[k]);
+      if (!best || d < best.km) best = { key: k, km: d };
+    });
+    return best;
+  }
+
+  // action -> { from: [allowed current statuses], to: new status }
+  var TRANSITIONS = {
+    accept: { from: ['new'], to: 'accepted' },
+    complete: { from: ['new', 'accepted'], to: 'done' },
+    cancel: { from: ['new', 'accepted'], to: 'cancelled' },
+    reopen: { from: ['done', 'cancelled'], to: 'new' }
+  };
+
+  function clonePeople(list) { return (list || DEFAULT_PEOPLE).map(function (p) { return { id: p.id, name: p.name, phone: p.phone || '' }; }); }
+  function personById(people, id) { for (var i = 0; i < people.length; i++) if (people[i].id === id) return people[i]; return null; }
+  function nameOf(people, id) { var p = personById(people, id); return p ? p.name : 'Someone'; }
+
+  function digits(n) { return String(n == null ? '' : n).replace(/[^\d]/g, ''); }
+
+  // WhatsApp template parameters may not contain newlines, tabs or 4+ consecutive spaces, and may not be empty.
+  function cleanParam(v, max) {
+    max = max || 200;
+    var s = (v == null ? '' : String(v)).replace(/[\r\n\t]+/g, ' ').replace(/ {2,}/g, ' ').trim();
+    if (!s) s = '-';
+    if (s.length > max) s = s.slice(0, max - 1) + '…';
+    return s;
+  }
+
+  function starsText(n) {
+    n = Math.max(1, Math.min(5, parseInt(n, 10) || 1));
+    return '★'.repeat(n) + '☆'.repeat(5 - n);
+  }
+
+  function formatDue(due) {
+    if (!due) return 'Anytime';
+    var d = new Date(due);
+    if (isNaN(d.getTime())) return 'Anytime';
+    try {
+      return d.toLocaleString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', hour: 'numeric', minute: '2-digit', hour12: true });
+    } catch (e) { return d.toString(); }
+  }
+
+  function newId() { return 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
+
+  function makeMission(o) {
+    var now = Date.now();
+    var title = cleanParam(o.title, 100);
+    return {
+      id: newId(),
+      title: title === '-' ? 'Untitled mission' : title,
+      notes: String(o.notes || '').slice(0, 500),
+      lat: Number(o.lat), lng: Number(o.lng),
+      place: String(o.place || '').slice(0, 120),
+      stars: Math.max(1, Math.min(5, parseInt(o.stars, 10) || 1)),
+      due: o.due || '',
+      by: o.by, to: o.to,
+      rewardAmt: Math.max(0, Math.min(100000, Math.round(Number(o.rewardAmt) || 0))),
+      rewardNote: String(o.rewardNote || '').trim().slice(0, 80),
+      paid: false,
+      status: STATUS.NEW,
+      createdAt: now, updatedAt: now
+    };
+  }
+
+  // ---- incentives ----
+  function hasReward(m) { return (m.rewardAmt || 0) > 0 || !!(m.rewardNote && m.rewardNote.trim()); }
+  function rewardText(m) {
+    var parts = [];
+    if ((m.rewardAmt || 0) > 0) parts.push('₹' + m.rewardAmt);
+    if (m.rewardNote && m.rewardNote.trim()) parts.push(m.rewardNote.trim());
+    return parts.length ? parts.join(' + ') : '';
+  }
+  // Rewards count as earned once the mission is done. Only the creator marks them paid.
+  function wallet(list, personId) {
+    var w = { earned: 0, paid: 0, unpaid: 0, done: 0, rewards: 0, unpaidItems: [] };
+    list.forEach(function (m) {
+      if (m.to !== personId || m.status !== 'done') return;
+      w.done++;
+      if (!hasReward(m)) return;
+      w.rewards++;
+      w.earned += m.rewardAmt || 0;
+      if (m.paid) w.paid += m.rewardAmt || 0;
+      else { w.unpaid += m.rewardAmt || 0; w.unpaidItems.push(m); }
+    });
+    return w;
+  }
+
+  function transition(m, action) {
+    var t = TRANSITIONS[action];
+    if (!t) throw new Error('Unknown action: ' + action);
+    if (t.from.indexOf(m.status) === -1) throw new Error('Cannot ' + action + ' a mission that is ' + m.status);
+    var out = {}; for (var k in m) out[k] = m[k];
+    out.status = t.to; out.updatedAt = Date.now();
+    return out;
+  }
+
+  // Who may do what. The assignee and the person who created the mission can move it along; only the creator can cancel/delete/resend.
+  function can(m, me, action) {
+    var mine = m.to === me, mineBy = m.by === me;
+    switch (action) {
+      case 'accept': case 'complete': return (mine || mineBy) && TRANSITIONS[action].from.indexOf(m.status) !== -1;
+      case 'reopen': return (mine || mineBy) && TRANSITIONS.reopen.from.indexOf(m.status) !== -1;
+      case 'cancel': return mineBy && TRANSITIONS.cancel.from.indexOf(m.status) !== -1;
+      case 'resend': return mineBy && m.to !== me && (m.status === 'new' || m.status === 'accepted');
+      case 'delete': return mineBy;
+      case 'pay': return mineBy && m.status === 'done' && hasReward(m) && !m.paid;
+      default: return false;
+    }
+  }
+
+  function filterMissions(list, view, me) {
+    if (view === 'mine') return list.filter(function (m) { return m.to === me; });
+    if (view === 'by') return list.filter(function (m) { return m.by === me; });
+    return list.slice();
+  }
+
+  var ORDER = { new: 0, accepted: 1, done: 2, cancelled: 3 };
+  function sortMissions(list) {
+    return list.slice().sort(function (a, b) {
+      if (ORDER[a.status] !== ORDER[b.status]) return ORDER[a.status] - ORDER[b.status];
+      if (a.status === 'done' || a.status === 'cancelled') return b.updatedAt - a.updatedAt;
+      if (b.stars !== a.stars) return b.stars - a.stars;
+      var ad = a.due ? new Date(a.due).getTime() : Infinity, bd = b.due ? new Date(b.due).getTime() : Infinity;
+      if (ad !== bd) return ad - bd;
+      return a.createdAt - b.createdAt;
+    });
+  }
+
+  function counts(list) {
+    var c = { new: 0, accepted: 0, done: 0, cancelled: 0 };
+    list.forEach(function (m) { if (c[m.status] != null) c[m.status]++; });
+    c.open = c.new + c.accepted;
+    return c;
+  }
+
+  // ---- setup code: one person builds it, everyone else pastes it ----
+  function b64enc(str) {
+    if (typeof Buffer !== 'undefined') return Buffer.from(str, 'utf8').toString('base64');
+    return btoa(unescape(encodeURIComponent(str)));
+  }
+  function b64dec(str) {
+    if (typeof Buffer !== 'undefined') return Buffer.from(str, 'base64').toString('utf8');
+    return decodeURIComponent(escape(atob(str)));
+  }
+  function encodeSetup(cfg) {
+    var pack = {
+      d: cfg.dbUrl, c: cfg.code, p: cfg.wa.phoneId, t: cfg.wa.token, n: cfg.wa.template, l: cfg.wa.lang,
+      u: cfg.people.map(function (p) { return p.name; }), w: cfg.people.map(function (p) { return p.phone; })
+    };
+    return 'MB2:' + b64enc(JSON.stringify(pack));
+  }
+  function decodeSetup(text) {
+    var s = String(text || '').trim();
+    var i = s.indexOf('MB2:');
+    if (i === -1) throw new Error('That is not a Mission Board setup code');
+    s = s.slice(i + 4).replace(/\s+/g, '');
+    var p;
+    try { p = JSON.parse(b64dec(s)); } catch (e) { throw new Error('Setup code is damaged. Copy it again in full.'); }
+    var people = clonePeople();
+    people.forEach(function (x, k) { if (p.u && p.u[k]) x.name = p.u[k]; if (p.w && p.w[k]) x.phone = p.w[k]; });
+    return { dbUrl: p.d || '', code: p.c || '', wa: { phoneId: p.p || '', token: p.t || '', template: p.n || 'mission_assigned', lang: p.l || 'en' }, people: people };
+  }
+
+  function validateConfig(cfg) {
+    if (!/^https:\/\/[^\s]+/.test(cfg.dbUrl || '')) return 'Database URL must start with https://';
+    if (!cfg.code || cfg.code.length < 8) return 'Family code must be at least 8 characters';
+    if (!/^[A-Za-z0-9_-]+$/.test(cfg.code)) return 'Family code can only use letters, numbers, - and _';
+    if (!personById(cfg.people || [], cfg.me)) return 'Choose who you are';
+    return '';
+  }
+
+  function randomCode(len) {
+    len = len || 14;
+    var chars = 'abcdefghjkmnpqrstuvwxyz23456789', out = '';
+    var arr = new Uint32Array(len);
+    if (typeof crypto !== 'undefined' && crypto.getRandomValues) crypto.getRandomValues(arr);
+    else for (var i = 0; i < len; i++) arr[i] = Math.floor(Math.random() * 4294967296);
+    for (var j = 0; j < len; j++) out += chars[arr[j] % chars.length];
+    return out;
+  }
+
+  // ---- WhatsApp Cloud API ----
+  // Template body (8 text variables), submit exactly this text in Meta's template manager:
+  //   New mission for {{1}} from {{2}}
+  //   {{3}}
+  //   Place: {{4}}
+  //   Priority: {{5}}
+  //   Due: {{6}}
+  //   Reward: {{7}}
+  //   Notes: {{8}}
+  //   Open the Mission Board app to accept it.
+  function buildTemplatePayload(cfg, m) {
+    var to = personById(cfg.people, m.to);
+    var params = [
+      nameOf(cfg.people, m.to), nameOf(cfg.people, m.by), m.title, m.place || 'Pinned on map',
+      starsText(m.stars), formatDue(m.due), rewardText(m) || 'None', m.notes
+    ].map(function (x, i) { return { type: 'text', text: cleanParam(x, i === 7 ? 400 : 120) }; });
+    return {
+      messaging_product: 'whatsapp',
+      to: digits(to && to.phone),
+      type: 'template',
+      template: { name: cfg.wa.template || 'mission_assigned', language: { code: cfg.wa.lang || 'en' }, components: [{ type: 'body', parameters: params }] }
+    };
+  }
+
+  async function sendWhatsApp(cfg, m, f) {
+    f = f || (typeof fetch !== 'undefined' ? fetch.bind(globalThis) : null);
+    var wa = cfg.wa, person = personById(cfg.people, m.to);
+    if (!wa.phoneId || !wa.token) throw new Error('WhatsApp is not set up on this phone. Paste the setup code in Settings.');
+    if (!person || !digits(person.phone)) throw new Error('No WhatsApp number saved for ' + (person ? person.name : 'that person') + '.');
+    var url = 'https://graph.facebook.com/v21.0/' + encodeURIComponent(wa.phoneId) + '/messages';
+    var res = await f(url, {
+      method: 'POST',
+      headers: { 'Authorization': 'Bearer ' + wa.token, 'Content-Type': 'application/json' },
+      body: JSON.stringify(buildTemplatePayload(cfg, m))
+    });
+    var body = {};
+    try { body = await res.json(); } catch (e) { /* ignore */ }
+    if (!res.ok) {
+      var e = body && body.error ? body.error : {};
+      var err = new Error(e.message || ('WhatsApp error ' + res.status));
+      err.code = e.code; err.sub = e.error_subcode;
+      throw err;
+    }
+    return body;
+  }
+
+  function friendlyWaError(err) {
+    var c = err && err.code, msg = (err && err.message) || 'unknown error';
+    if (c === 190) return 'access token expired or invalid. Create a permanent token.';
+    if (c === 131030) return 'that number is not on the allowed recipient list yet (add it in Meta API setup).';
+    if (c === 132001) return 'template not found or not approved. Check the template name and language.';
+    if (c === 132000) return 'template needs 8 text variables. Check the template body.';
+    if (c === 131047) return 'outside the 24-hour window and no template was accepted.';
+    if (c === 100) return 'Meta rejected the request (check phone number ID): ' + msg;
+    return msg;
+  }
+
+  // ---- app updates (GitHub Releases) ----
+  // Each release is tagged v<versionCode> and carries one .apk asset. A rollback release says "Rollback of v<N>" in its notes.
+  function parseReleases(json) {
+    var out = [];
+    (json || []).forEach(function (r) {
+      if (!r || r.draft) return;
+      var m = /^v(\d+)$/.exec(r.tag_name || ''); if (!m) return;
+      var apk = (r.assets || []).filter(function (a) { return /\.apk$/i.test(a.name || ''); })[0]; if (!apk) return;
+      var body = String(r.body || ''), rb = /rollback of v(\d+)/i.exec(body);
+      out.push({ code: Number(m[1]), tag: r.tag_name, name: r.name || r.tag_name, notes: body.replace(/\s+/g, ' ').trim().slice(0, 220),
+        url: apk.browser_download_url, size: apk.size || 0, date: r.published_at || '', rollbackOf: rb ? Number(rb[1]) : 0, prerelease: !!r.prerelease });
+    });
+    return out.sort(function (a, b) { return b.code - a.code; });
+  }
+  function pickUpdate(releases, current) {
+    var c = releases.filter(function (r) { return !r.prerelease && r.code > current; });
+    return c.length ? c[0] : null;
+  }
+
+  // ---- backups: which snapshot keys to delete (keep 7 daily 'auto-' and 3 safety 'pre-' snapshots; manual ones are never pruned) ----
+  function backupsToPrune(keys) {
+    var limits = { 'auto-': 7, 'pre-': 3 }, del = [];
+    Object.keys(limits).forEach(function (pre) {
+      var mine = keys.filter(function (k) { return k.indexOf(pre) === 0; }).sort();
+      if (mine.length > limits[pre]) del = del.concat(mine.slice(0, mine.length - limits[pre]));
+    });
+    return del;
+  }
+  function todayKey(d) {
+    d = d || new Date();
+    function p(n) { return (n < 10 ? '0' : '') + n; }
+    return 'auto-' + d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate());
+  }
+
+  // ---- Firebase Realtime Database over REST ----
+  function makeApi(cfg, f) {
+    f = f || (typeof fetch !== 'undefined' ? fetch.bind(globalThis) : null);
+    var root = cfg.dbUrl.replace(/\/+$/, '') + '/families/' + encodeURIComponent(cfg.code);
+    var base = root + '/missions';
+    var H = { 'Content-Type': 'application/json' };
+    async function ok(res) {
+      if (!res.ok) {
+        var hint = res.status === 401 || res.status === 403 ? ' (check the database rules)' : '';
+        throw new Error('Database error ' + res.status + hint);
+      }
+      return res;
+    }
+    return {
+      async list() {
+        var res = await ok(await f(base + '.json'));
+        var d = await res.json();
+        return d ? Object.keys(d).map(function (k) { return d[k]; }).filter(Boolean) : [];
+      },
+      async put(m) { await ok(await f(base + '/' + m.id + '.json', { method: 'PUT', headers: H, body: JSON.stringify(m) })); return m; },
+      async patch(id, p) { await ok(await f(base + '/' + id + '.json', { method: 'PATCH', headers: H, body: JSON.stringify(p) })); return p; },
+      async remove(id) { await ok(await f(base + '/' + id + '.json', { method: 'DELETE' })); },
+      // backups live next to the missions: /families/<code>/backups/<key>
+      async listBackups() { var d = await (await ok(await f(root + '/backups.json?shallow=true'))).json(); return d ? Object.keys(d).sort() : []; },
+      async saveBackup(key, list) {
+        var o = {}; list.forEach(function (m) { o[m.id] = m; });
+        await ok(await f(root + '/backups/' + encodeURIComponent(key) + '.json', { method: 'PUT', headers: H, body: JSON.stringify({ at: Date.now(), count: list.length, missions: o }) }));
+      },
+      async loadBackup(key) {
+        var d = await (await ok(await f(root + '/backups/' + encodeURIComponent(key) + '.json'))).json();
+        return d && d.missions ? Object.keys(d.missions).map(function (k) { return d.missions[k]; }) : [];
+      },
+      async deleteBackup(key) { await ok(await f(root + '/backups/' + encodeURIComponent(key) + '.json', { method: 'DELETE' })); },
+      async replaceMissions(list) {
+        var o = {}; list.forEach(function (m) { o[m.id] = m; });
+        await ok(await f(base + '.json', { method: 'PUT', headers: H, body: JSON.stringify(list.length ? o : null) }));
+      }
+    };
+  }
+
+  return {
+    STATUS: STATUS, DEFAULT_PEOPLE: DEFAULT_PEOPLE, CITIES: CITIES, distKm: distKm, nearestCity: nearestCity, clonePeople: clonePeople, personById: personById, nameOf: nameOf,
+    digits: digits, cleanParam: cleanParam, starsText: starsText, formatDue: formatDue,
+    makeMission: makeMission, hasReward: hasReward, rewardText: rewardText, wallet: wallet, transition: transition, can: can, filterMissions: filterMissions, sortMissions: sortMissions, counts: counts,
+    encodeSetup: encodeSetup, decodeSetup: decodeSetup, validateConfig: validateConfig, randomCode: randomCode,
+    parseReleases: parseReleases, pickUpdate: pickUpdate, backupsToPrune: backupsToPrune, todayKey: todayKey,
+    buildTemplatePayload: buildTemplatePayload, sendWhatsApp: sendWhatsApp, friendlyWaError: friendlyWaError, makeApi: makeApi
+  };
+});
