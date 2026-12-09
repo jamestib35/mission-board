@@ -1,0 +1,14 @@
+{
+  "name": "mission-board",
+  "version": "1.0.0",
+  "description": "Family mission board: GTA-style map app that assigns tasks and pushes them over WhatsApp.",
+  "license": "UNLICENSED",
+  "dependencies": {
+    "@capacitor/android": "^9.1.1",
+    "@capacitor/cli": "^9.1.1",
+    "@capacitor/core": "^9.1.1",
+    "@fontsource/oswald": "^5.3.1",
+    "leaflet": "^1.9.4"
+  },
+  "private": true
+}
