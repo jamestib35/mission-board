@@ -63,9 +63,11 @@ jobs:
           fi
 
       - name: Stamp version into the app
+        env:
+          CARTO_KEY: ${{ secrets.CARTO_KEY }}
         run: |
           cat > version.js <<JS
-          window.MB_BUILD = { code: ${{ steps.ver.outputs.code }}, name: '${{ steps.ver.outputs.name }}', repo: '${{ github.repository }}' };
+          window.MB_BUILD = { code: ${{ steps.ver.outputs.code }}, name: '${{ steps.ver.outputs.name }}', repo: '${{ github.repository }}', mapKey: '${CARTO_KEY}' };
           JS
 
       - run: npm install
