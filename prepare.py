@@ -38,8 +38,13 @@ def edit(path, fn):
 
 # 3. Version number, signing key, permissions -------------------------------------------------
 def gradle(s):
-    s = re.sub(r'versionCode \d+', 'versionCode (System.getenv("MB_VERSION_CODE") ?: "1").toInteger()', s)
-    s = re.sub(r'versionName "[^"]*"', 'versionName (System.getenv("MB_VERSION_NAME") ?: "1.0")', s)
+    s = s.replace('\nandroid {', '''
+def mbVersionCode = Integer.parseInt(System.getenv("MB_VERSION_CODE") ?: "1")
+def mbVersionName = System.getenv("MB_VERSION_NAME") ?: "1.0"
+
+android {''', 1)
+    s = re.sub(r'versionCode \d+', 'versionCode mbVersionCode', s)
+    s = re.sub(r'versionName "[^"]*"', 'versionName mbVersionName', s)
     s = s.replace('    buildTypes {', '''    signingConfigs {
         release {
             def ks = System.getenv("KEYSTORE_PATH")
