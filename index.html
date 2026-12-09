@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<meta name="theme-color" content="#0b0e14">
+<title>Mission Board</title>
+<link rel="stylesheet" href="vendor/leaflet.css">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- ============ SETUP ============ -->
+<section id="setup" class="screen">
+  <div class="card">
+    <h1>MISSION<br><span>BOARD</span></h1>
+    <p class="sub">Drop tasks on the map. Earn rewards. Get pinged on WhatsApp.</p>
+
+    <label>Who are you?</label>
+    <div class="seg" id="meSeg"></div>
+
+    <label>Setup code <small>(paste the one you were sent)</small>
+      <textarea id="fCode" rows="2" placeholder="MB2:..." autocomplete="off" spellcheck="false"></textarea>
+    </label>
+    <button type="button" id="applyCode" class="ghost">APPLY CODE</button>
+
+    <label>Firebase database URL
+      <input id="fDb" type="url" placeholder="https://your-project-default-rtdb.firebaseio.com" autocomplete="off" spellcheck="false">
+    </label>
+    <label>Family code <small>(same on every phone)</small>
+      <div class="row">
+        <input id="fFam" type="text" placeholder="min 8 letters or digits" autocomplete="off" spellcheck="false">
+        <button type="button" id="genFam" class="ghost">NEW</button>
+      </div>
+    </label>
+
+    <details id="waBox">
+      <summary>WhatsApp Cloud API</summary>
+      <label>Phone number ID <input id="fPid" inputmode="numeric" autocomplete="off"></label>
+      <label>Access token <input id="fTok" type="password" autocomplete="off" spellcheck="false"></label>
+      <div class="row">
+        <label>Template name <input id="fTpl" value="mission_assigned" autocomplete="off"></label>
+        <label>Language <input id="fLang" value="en" autocomplete="off"></label>
+      </div>
+      <label>Family WhatsApp numbers <small>(with country code, e.g. 919876543210)</small></label>
+      <div id="numbers"></div>
+    </details>
+
+    <details id="verBox">
+      <summary>App version &amp; updates</summary>
+      <div id="verInfo" class="meta"></div>
+      <button type="button" id="chkUpd" class="ghost">CHECK FOR UPDATES</button>
+      <div id="relList"></div>
+    </details>
+
+    <details id="bkBox" class="hidden">
+      <summary>Backups</summary>
+      <div class="meta">Missions are backed up automatically once a day (last 7 kept). You can also back up before big changes and restore any copy.</div>
+      <button type="button" id="bkNow" class="ghost">BACK UP NOW</button>
+      <div id="bkList"></div>
+    </details>
+
+    <button type="button" id="startBtn" class="primary">START</button>
+    <button type="button" id="shareCode" class="ghost">SHARE SETUP CODE WITH FAMILY</button>
+    <p id="setupErr" class="err" role="alert"></p>
+  </div>
+</section>
+
+<!-- ============ MAIN ============ -->
+<section id="main" class="screen hidden">
+  <div id="map"></div>
+
+  <header id="hud">
+    <div class="brand">MISSION BOARD <em id="roleTag"></em></div>
+    <div class="hud-r">
+      <span id="sync" class="dot" title="Sync status"></span>
+      <button type="button" id="btnWallet" aria-label="Rewards">&#127942;</button>
+      <button type="button" id="btnLocate" aria-label="Find my location">&#8982;</button>
+      <button type="button" id="btnGear" aria-label="Settings">&#9881;</button>
+    </div>
+  </header>
+
+  <form id="searchBar">
+    <input id="q" type="search" placeholder="Search a place..." autocomplete="off">
+    <button type="submit">GO</button>
+  </form>
+  <div id="chips">
+    <button type="button" data-view="mine" class="on">FOR ME</button>
+    <button type="button" data-view="by">FROM ME</button>
+    <button type="button" data-view="all">ALL</button>
+  </div>
+
+  <div id="cities">
+    <button type="button" data-city="blr" class="on">&#128205; BENGALURU</button>
+    <button type="button" data-city="ktm">&#128205; KOTTAYAM</button>
+  </div>
+
+  <div id="hint">TAP THE MAP TO DROP A MISSION PIN</div>
+  <button type="button" id="listBtn"><b id="cnt">0</b> <span id="cntLabel">OPEN MISSIONS</span></button>
+
+  <div id="updBanner" class="hidden">
+    <div class="ut"><b id="updTitle"></b><span id="updNotes"></span></div>
+    <button type="button" id="updGo">UPDATE</button>
+    <button type="button" id="updLater" aria-label="Later">&#10005;</button>
+  </div>
+
+  <div id="sheet" class="sheet hidden"></div>
+  <div id="list" class="sheet hidden"></div>
+</section>
+
+<div id="toast" class="hidden" role="status"></div>
+
+<script src="vendor/leaflet.js"></script>
+<script src="version.js"></script>
+<script src="core.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
