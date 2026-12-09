@@ -140,9 +140,16 @@
   function initMap() {
     if (map) { setTimeout(function () { map.invalidateSize(); }, 50); return; }
     map = L.map('map', { zoomControl: false, attributionControl: true }).setView([DEFAULT_VIEW[0], DEFAULT_VIEW[1]], DEFAULT_VIEW[2]);
-    var attr = '&copy; OpenStreetMap contributors &copy; CARTO';
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}{r}.png', { maxZoom: 19, subdomains: 'abcd', attribution: attr }).addTo(map);
-    L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}{r}.png', { maxZoom: 19, subdomains: 'abcd', pane: 'shadowPane' }).addTo(map);
+    // CARTO needs a free key (stamped into version.js by the build). Without one, fall back to plain OpenStreetMap tiles.
+    var mapKey = (window.MB_BUILD && window.MB_BUILD.mapKey) || '';
+    if (mapKey) {
+      var q = '?key=' + encodeURIComponent(mapKey);
+      var attr = '&copy; OpenStreetMap contributors &copy; CARTO';
+      L.tileLayer('https://basemaps.cartocdn.com/rastertiles/voyager_nolabels/{z}/{x}/{y}.png' + q, { maxZoom: 19, attribution: attr }).addTo(map);
+      L.tileLayer('https://basemaps.cartocdn.com/rastertiles/voyager_only_labels/{z}/{x}/{y}.png' + q, { maxZoom: 19, pane: 'shadowPane' }).addTo(map);
+    } else {
+      L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap contributors' }).addTo(map);
+    }
     map.on('click', onMapClick);
     locate(true);
   }
