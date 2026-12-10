@@ -68,7 +68,8 @@
     var nb = $('#numbers'); nb.innerHTML = '';
     live().forEach(function (p) {
       var l = el('label', null, p.name); var i = document.createElement('input');
-      i.type = 'tel'; i.inputMode = 'tel'; i.value = p.phone || ''; i.dataset.id = p.id; i.autocomplete = 'off';
+      i.type = 'tel'; i.inputMode = 'tel'; i.value = Core.formatPhone(p.phone); i.dataset.id = p.id; i.autocomplete = 'off';
+      i.addEventListener('blur', function () { i.value = Core.formatPhone(Core.normalizePhone(i.value)); });
       l.appendChild(i); nb.appendChild(l);
     });
   }
@@ -87,7 +88,7 @@
   function readSetup() {
     var people = cloneP(cfg.people);
     document.querySelectorAll('#numbers input').forEach(function (i) {
-      var p = Core.personById(people, i.dataset.id); if (p) p.phone = i.value.trim();
+      var p = Core.personById(people, i.dataset.id); if (p) p.phone = Core.normalizePhone(i.value);
     });
     return {
       me: cfg.me, dbUrl: $('#fDb').value.trim(), code: $('#fFam').value.trim(), people: people, rosterAt: cfg.rosterAt || 0,
@@ -123,15 +124,25 @@
     try { await navigator.clipboard.writeText(code); toast('Setup code copied. Paste it into WhatsApp.', 'ok'); }
     catch (e) { $('#fCode').value = code; $('#setupErr').textContent = 'Copy the code from the box above.'; }
   });
+  function phoneProblem(p) { return p.name + "'s number looks wrong. Include the country code, e.g. +919876543210."; }
+  function phoneKey(list) { return list.map(function (p) { return p.id + ':' + Core.digits(p.phone); }).join('|'); }
+  function badPhone(list) { return list.filter(function (p) { return !p.gone && p.phone && !Core.phoneOk(p.phone); })[0]; }
+  var started = false;
   $('#startBtn').addEventListener('click', function () {
     var c = readSetup();
     var err = Core.validateConfig(c);
+    if (!err) { var bad = badPhone(c.people); if (bad) err = phoneProblem(bad); }
     if (err) { $('#setupErr').textContent = err; return; }
+    var changed = started && phoneKey(cfg.people) !== phoneKey(c.people);
+    if (changed) c.rosterAt = Date.now();
     cfg = c; saveCfg(); startMain();
+    if (changed) pushRoster().then(function () { toast('Numbers saved for everyone.', 'ok', 3500); })
+      .catch(function () { toast('Saved on this phone, but sharing failed. Open Family and tap SAVE.', 'warn', 7000); });
   });
 
   // ---------- main screen ----------
   function startMain() {
+    started = true;
     $('#setup').classList.add('hidden'); $('#main').classList.remove('hidden');
     $('#roleTag').textContent = nm(cfg.me).toUpperCase();
     api = Core.makeApi(cfg);
@@ -234,7 +245,9 @@
     b.addEventListener('click', function () { view = b.dataset.view; syncChips(); closeSheet(); render(); fitToMissions(); });
   });
 
+  function syncFamilyBadge() { $('#btnFamily').classList.toggle('needs', live().some(function (p) { return !Core.digits(p.phone); })); }
   function render() {
+    syncFamilyBadge();
     var vis = visible(), c = Core.counts(vis);
     $('#cnt').textContent = c.open;
     var ids = {};
@@ -675,7 +688,12 @@
       b.addEventListener('click', function () { cmp.to = p.id; drawWho(); });
       who.appendChild(b);
     });
+    var tp = Core.personById(cfg.people, cmp.to), hint = $('#cWhoHint');
+    var miss = !!tp && tp.id !== cfg.me && !Core.digits(tp.phone);
+    hint.classList.toggle('hidden', !miss);
+    if (miss) hint.textContent = 'No WhatsApp number for ' + tp.name + ' yet. Tap to add it.';
   }
+  $('#cWhoHint').addEventListener('click', function () { openFamily(cmp.to); });
   function drawHearts() {
     var box = $('#cHearts'); box.innerHTML = '';
     for (var i = 1; i <= 5; i++) {
@@ -876,10 +894,19 @@
         top.appendChild(rm);
       }
       card.appendChild(top);
-      var ph = document.createElement('input'); ph.type = 'tel'; ph.inputMode = 'tel'; ph.autocomplete = 'off';
-      ph.placeholder = 'WhatsApp no., e.g. 919876543210'; ph.value = p.phone || '';
-      ph.addEventListener('input', function () { p.phone = ph.value.trim(); });
-      card.appendChild(ph);
+      var ph = document.createElement('input'); ph.type = 'tel'; ph.inputMode = 'tel'; ph.autocomplete = 'off'; ph.dataset.id = p.id;
+      ph.placeholder = 'WhatsApp number, e.g. 94009 94380'; ph.value = Core.formatPhone(p.phone);
+      var hint = el('div', 'fm-hint');
+      var showHint = function () {
+        var d = Core.digits(p.phone), ok = Core.phoneOk(p.phone);
+        hint.className = 'fm-hint' + (!d ? ' warn' : (ok ? '' : ' bad')); ph.classList.toggle('bad', !!d && !ok);
+        hint.textContent = !d ? 'No number yet. Add one so ' + (p.name.trim() || 'they') + ' gets WhatsApp alerts.'
+          : (ok ? 'WhatsApp alerts go to ' + Core.formatPhone(p.phone) : 'This number looks wrong. Include the country code, e.g. +91.');
+      };
+      ph.addEventListener('input', function () { p.phone = Core.normalizePhone(ph.value); if (Core.phoneOk(p.phone)) showHint(); });
+      ph.addEventListener('blur', function () { p.phone = Core.normalizePhone(ph.value); ph.value = Core.formatPhone(p.phone); showHint(); });
+      showHint();
+      card.appendChild(ph); card.appendChild(hint);
       var sw = el('div', 'fm-sw');
       FCOLORS.forEach(function (c) {
         var b = el('button', (p.color || def) === c ? 'on' : ''); b.type = 'button'; b.style.background = c; b.setAttribute('aria-label', 'Colour ' + c);
@@ -890,14 +917,18 @@
       box.appendChild(card);
     });
   }
-  function openFamily() {
+  function openFamily(focusId) {
     draft = cloneP(cfg.people);
     drawFamily(); $('#fmErr').textContent = '';
     closeSheet(); closeList(); hideResults();
     $('#family').classList.remove('hidden'); $('#fmBody').scrollTop = 0;
+    if (typeof focusId === 'string') {
+      var t = document.querySelector('#fmBody input[type=tel][data-id="' + focusId + '"]');
+      if (t) { try { t.scrollIntoView({ block: 'center' }); t.focus(); } catch (e) { /* ignore */ } }
+    }
   }
   function closeFamily() { $('#family').classList.add('hidden'); }
-  $('#btnFamily').addEventListener('click', openFamily);
+  $('#btnFamily').addEventListener('click', function () { openFamily(); });
   $('#fmX').addEventListener('click', closeFamily);
   $('#fmAdd').addEventListener('click', function () {
     if (draft.filter(function (p) { return !p.gone; }).length >= 8) { $('#fmErr').textContent = 'Eight members is the limit.'; return; }
@@ -914,12 +945,16 @@
       if (!n) { err.textContent = 'Every member needs a name.'; return; }
       if (seen[n.toLowerCase()]) { err.textContent = n + ' appears twice. Give each person a different name.'; return; }
       seen[n.toLowerCase()] = 1;
+      act[i].phone = Core.normalizePhone(act[i].phone);
     }
+    var bad = badPhone(act);
+    if (bad) { err.textContent = phoneProblem(bad); return; }
     err.textContent = '';
     draft.forEach(function (p) { p.name = p.name.trim(); delete p.isNew; });
     cfg.people = cloneP(draft); cfg.rosterAt = Date.now(); saveCfg();
     $('#roleTag').textContent = nm(cfg.me).toUpperCase();
     closeFamily(); render();
+    if (!$('#compose').classList.contains('hidden')) drawWho();
     try { await pushRoster(); toast('Family saved. Every phone gets it within seconds.', 'ok', 5000); }
     catch (e) { toast('Saved on this phone, but sharing failed: ' + e.message + '. Open Family and Save again.', 'warn', 8000); }
   });

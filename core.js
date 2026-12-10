@@ -49,6 +49,24 @@
   function nameOf(people, id) { var p = personById(people, id); return p ? p.name : 'Someone'; }
 
   function digits(n) { return String(n == null ? '' : n).replace(/[^\d]/g, ''); }
+  // Tidy a typed phone number into +<country code><number>. A plain 10-digit Indian mobile gets +91; 0xxxxxxxxxx and 00xx forms are handled.
+  function normalizePhone(raw) {
+    var s = String(raw == null ? '' : raw).trim(), d = digits(s);
+    if (!d) return '';
+    if (d.indexOf('00') === 0) d = d.slice(2);
+    else if (s.charAt(0) !== '+') {
+      if (d.length === 11 && d.charAt(0) === '0') d = '91' + d.slice(1);
+      else if (d.length === 10) d = '91' + d;
+    }
+    return '+' + d;
+  }
+  function phoneOk(p) { var d = digits(p); return d.length >= 8 && d.length <= 15 && d.charAt(0) !== '0'; }
+  function formatPhone(p) {
+    var d = digits(p);
+    if (!d) return '';
+    if (d.length === 12 && d.indexOf('91') === 0) return '+91 ' + d.slice(2, 7) + ' ' + d.slice(7);
+    return '+' + d;
+  }
 
   // WhatsApp template parameters may not contain newlines, tabs or 4+ consecutive spaces, and may not be empty.
   function cleanParam(v, max) {
@@ -231,7 +249,7 @@
     ].map(function (x, i) { return { type: 'text', text: cleanParam(x, i === 7 ? 400 : 120) }; });
     return {
       messaging_product: 'whatsapp',
-      to: digits(to && to.phone),
+      to: digits(normalizePhone(to && to.phone)),
       type: 'template',
       template: { name: cfg.wa.template || 'mission_assigned', language: { code: cfg.wa.lang || 'en' }, components: [{ type: 'body', parameters: params }] }
     };
@@ -346,7 +364,7 @@
 
   return {
     STATUS: STATUS, DEFAULT_PEOPLE: DEFAULT_PEOPLE, CITIES: CITIES, distKm: distKm, nearestCity: nearestCity, clonePeople: clonePeople, personById: personById, nameOf: nameOf,
-    digits: digits, cleanParam: cleanParam, starsText: starsText, formatDue: formatDue,
+    digits: digits, normalizePhone: normalizePhone, phoneOk: phoneOk, formatPhone: formatPhone, cleanParam: cleanParam, starsText: starsText, formatDue: formatDue,
     makeMission: makeMission, hasReward: hasReward, rewardText: rewardText, wallet: wallet, transition: transition, can: can, filterMissions: filterMissions, sortMissions: sortMissions, counts: counts,
     encodeSetup: encodeSetup, decodeSetup: decodeSetup, validateConfig: validateConfig, randomCode: randomCode,
     parseReleases: parseReleases, pickUpdate: pickUpdate, backupsToPrune: backupsToPrune, todayKey: todayKey,
