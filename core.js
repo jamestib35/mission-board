@@ -102,6 +102,8 @@
 
   function newId() { return 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 6); }
 
+  // Who can mark a mission complete: 'anyone' = receiver or sender; 'sender' = only the sender; 'confirm' = the receiver says "I'm done" and the sender confirms.
+  var COMPLETION_MODES = ['anyone', 'sender', 'confirm'];
   function makeMission(o) {
     var now = Date.now();
     var title = cleanParam(o.title, 100);
@@ -116,6 +118,7 @@
       by: o.by, to: o.to,
       rewardAmt: Math.max(0, Math.min(100000, Math.round(Number(o.rewardAmt) || 0))),
       rewardNote: String(o.rewardNote || '').trim().slice(0, 80),
+      completion: COMPLETION_MODES.indexOf(o.completion) !== -1 ? o.completion : 'anyone',
       paid: false,
       status: STATUS.NEW,
       createdAt: now, updatedAt: now
@@ -151,16 +154,20 @@
     if (t.from.indexOf(m.status) === -1) throw new Error('Cannot ' + action + ' a mission that is ' + m.status);
     var out = {}; for (var k in m) out[k] = m[k];
     out.status = t.to; out.updatedAt = Date.now();
+    if (action === 'reopen') delete out.claimedAt;
     return out;
   }
 
-  // Who may do what. Only the assignee can accept a mission; the assignee and the creator can complete/reopen it; only the creator can cancel/delete/resend.
+  // Who may do what. Only the assignee can accept a mission; completing/reopening depends on the mission's completion mode (see above);
+  // only the creator can cancel/delete/resend. In 'confirm' mode the assignee can claim "I'm done" and the creator confirms or sends it back.
   function can(m, me, action) {
     var mine = m.to === me, mineBy = m.by === me;
     switch (action) {
       case 'accept': return mine && TRANSITIONS.accept.from.indexOf(m.status) !== -1;
-      case 'complete': return (mine || mineBy) && TRANSITIONS.complete.from.indexOf(m.status) !== -1;
-      case 'reopen': return (mine || mineBy) && TRANSITIONS.reopen.from.indexOf(m.status) !== -1;
+      case 'claim': return mine && !mineBy && m.completion === 'confirm' && !m.claimedAt && (m.status === 'new' || m.status === 'accepted');
+      case 'unclaim': return mineBy && !!m.claimedAt && (m.status === 'new' || m.status === 'accepted');
+      case 'complete': return (mineBy || (mine && (m.completion || 'anyone') === 'anyone')) && TRANSITIONS.complete.from.indexOf(m.status) !== -1;
+      case 'reopen': return (mineBy || (mine && (m.completion || 'anyone') === 'anyone')) && TRANSITIONS.reopen.from.indexOf(m.status) !== -1;
       case 'cancel': return mineBy && TRANSITIONS.cancel.from.indexOf(m.status) !== -1;
       case 'resend': return mineBy && m.to !== me && (m.status === 'new' || m.status === 'accepted');
       case 'delete': return mineBy;
