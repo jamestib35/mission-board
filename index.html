@@ -3,8 +3,8 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
-<meta name="theme-color" content="#0b0e14">
-<title>Mission Board</title>
+<meta name="theme-color" content="#12162b">
+<title>SASANEEPRA</title>
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -13,8 +13,8 @@
 <!-- ============ SETUP ============ -->
 <section id="setup" class="screen">
   <div class="card">
-    <h1>MISSION<br><span>BOARD</span></h1>
-    <p class="sub">Drop tasks on the map. Earn rewards. Get pinged on WhatsApp.</p>
+    <h1>SA<span>SA</span>NEE<span>PRA</span></h1>
+    <p class="sub">The family mission board. Send missions, pick the place, earn rewards.</p>
 
     <label>Who are you?</label>
     <div class="seg" id="meSeg"></div>
@@ -71,9 +71,10 @@
   <div id="map"></div>
 
   <header id="hud">
-    <div class="brand">MISSION BOARD <em id="roleTag"></em></div>
+    <div class="brand">SASANEEPRA <em id="roleTag"></em></div>
     <div class="hud-r">
       <span id="sync" class="dot" title="Sync status"></span>
+      <button type="button" id="btnFamily" aria-label="Family">&#128106;</button>
       <button type="button" id="btnWallet" aria-label="Rewards">&#127942;</button>
       <button type="button" id="btnLocate" aria-label="Find my location">&#8982;</button>
       <button type="button" id="btnGear" aria-label="Settings">&#9881;</button>
@@ -84,6 +85,7 @@
     <input id="q" type="search" placeholder="Search a place..." autocomplete="off">
     <button type="submit">GO</button>
   </form>
+  <div id="results" class="results hidden"></div>
   <div id="chips">
     <button type="button" data-view="mine" class="on">FOR ME</button>
     <button type="button" data-view="by">FROM ME</button>
@@ -95,8 +97,11 @@
     <button type="button" data-city="ktm">&#128205; KOTTAYAM</button>
   </div>
 
-  <div id="hint">TAP THE MAP TO DROP A MISSION PIN</div>
-  <button type="button" id="listBtn"><b id="cnt">0</b> <span id="cntLabel">OPEN MISSIONS</span></button>
+  <div id="mcard" class="hidden">
+    <button type="button" id="prevM" class="arrow" aria-label="Previous mission">&#8249;</button>
+    <div id="mcBody"></div>
+    <button type="button" id="nextM" class="arrow" aria-label="Next mission">&#8250;</button>
+  </div>
 
   <div id="updBanner" class="hidden">
     <div class="ut"><b id="updTitle"></b><span id="updNotes"></span></div>
@@ -104,8 +109,96 @@
     <button type="button" id="updLater" aria-label="Later">&#10005;</button>
   </div>
 
-  <div id="sheet" class="sheet hidden"></div>
+  <div id="bar">
+    <button type="button" id="listBtn"><b id="cnt">0</b> <span id="cntLabel">OPEN</span></button>
+    <button type="button" id="newBtn">+ NEW MISSION</button>
+  </div>
   <div id="list" class="sheet hidden"></div>
+</section>
+
+<!-- ============ NEW MISSION ============ -->
+<section id="compose" class="screen hidden">
+  <header class="ch">
+    <button type="button" id="cX" aria-label="Close">&#10005;</button>
+    <div><h2>NEW MISSION</h2><p>Write it, pick a place, send it.</p></div>
+  </header>
+  <div id="cBody" class="cbody">
+    <label>For</label>
+    <div class="who" id="cWho"></div>
+
+    <label>What needs doing
+      <input id="cTitle" maxlength="100" placeholder="e.g. Bring her coffee" autocomplete="off">
+    </label>
+    <div class="kinds" id="cKinds"></div>
+
+    <label>Details <small>(optional)</small>
+      <textarea id="cNotes" rows="2" maxlength="500" placeholder="e.g. Iced americano please. I'm so sleepy"></textarea>
+    </label>
+
+    <label>Place</label>
+    <div class="loc">
+      <div id="cLocMini" class="hidden">
+        <div id="cLocMiniMap"></div>
+        <button type="button" id="cLocTap" aria-label="Adjust place on the map"><span>TAP TO ADJUST</span></button>
+      </div>
+      <div class="loc-t"><b id="cLocName">No place chosen yet</b><span id="cLocSub"></span></div>
+      <div class="loc-b">
+        <button type="button" id="cSearch">&#128269; SEARCH</button>
+        <button type="button" id="cMe">&#8982; I'M HERE</button>
+        <button type="button" id="cPick">&#128506; ON MAP</button>
+      </div>
+    </div>
+    <label>Place name <small>(shown on the card)</small>
+      <input id="cPlace" maxlength="120" placeholder="e.g. Koramangala post office" autocomplete="off">
+    </label>
+
+    <label>Due <small>(optional)</small>
+      <input id="cDue" type="datetime-local">
+    </label>
+
+    <label>Reward <small>(optional)</small></label>
+    <div class="row"><input id="cAmt" type="number" inputmode="numeric" min="0" max="100000" placeholder="&#8377; amount"><input id="cNote" maxlength="80" placeholder="or a treat, e.g. ice cream"></div>
+    <div class="quick" id="cAmtQuick"><button type="button" data-v="20">&#8377;20</button><button type="button" data-v="50">&#8377;50</button><button type="button" data-v="100">&#8377;100</button><button type="button" data-v="200">&#8377;200</button></div>
+
+    <label>Priority <small id="cHeartTxt"></small></label>
+    <div class="heartpick" id="cHearts"></div>
+  </div>
+  <footer class="cf">
+    <p id="cErr" class="err" role="alert"></p>
+    <button type="button" id="cSend" class="primary">SEND MISSION</button>
+  </footer>
+</section>
+
+<!-- ============ FAMILY ============ -->
+<section id="family" class="screen hidden">
+  <header class="ch">
+    <button type="button" id="fmX" aria-label="Close">&#10005;</button>
+    <div><h2>FAMILY</h2><p>Names, WhatsApp numbers and colours. Saved for everyone.</p></div>
+  </header>
+  <div id="fmBody" class="cbody"></div>
+  <footer class="cf">
+    <p id="fmErr" class="err" role="alert"></p>
+    <div class="fm-row"><button type="button" id="fmAdd" class="ghost">+ ADD</button><button type="button" id="fmSave" class="primary">SAVE FAMILY</button></div>
+  </footer>
+</section>
+
+<!-- ============ MAP PICKER ============ -->
+<section id="picker" class="screen hidden">
+  <div id="pkMap"></div>
+  <div id="pkPin"><div class="mp new"><div class="mp-body"><span>&#128205;</span></div></div></div>
+  <header class="pk-h">
+    <button type="button" id="pkBack" aria-label="Back">&#8249;</button>
+    <form id="pkForm">
+      <input id="pkQ" type="search" placeholder="Search a place or area..." autocomplete="off">
+      <button type="submit">GO</button>
+    </form>
+  </header>
+  <div id="pkResults" class="results hidden"></div>
+  <button type="button" id="pkMe" aria-label="Use my location">&#8982;</button>
+  <div class="pk-f">
+    <div class="pk-lbl"><b id="pkName">Move the map to choose</b><span id="pkSub"></span></div>
+    <button type="button" id="pkOk" class="primary">USE THIS PLACE</button>
+  </div>
 </section>
 
 <div id="toast" class="hidden" role="status"></div>
