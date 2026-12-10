@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#12162b">
-<title>Mission Board</title>
+<title>SASANEEPRA</title>
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="style.css">
 </head>
@@ -13,8 +13,8 @@
 <!-- ============ SETUP ============ -->
 <section id="setup" class="screen">
   <div class="card">
-    <h1>MISSION<br><span>BOARD</span></h1>
-    <p class="sub">Send missions, pick the place, earn rewards. Get pinged on WhatsApp.</p>
+    <h1>SA<span>SA</span>NEE<span>PRA</span></h1>
+    <p class="sub">The family mission board. Send missions, pick the place, earn rewards.</p>
 
     <label>Who are you?</label>
     <div class="seg" id="meSeg"></div>
@@ -71,9 +71,10 @@
   <div id="map"></div>
 
   <header id="hud">
-    <div class="brand">MISSION BOARD <em id="roleTag"></em></div>
+    <div class="brand">SASANEEPRA <em id="roleTag"></em></div>
     <div class="hud-r">
       <span id="sync" class="dot" title="Sync status"></span>
+      <button type="button" id="btnFamily" aria-label="Family">&#128106;</button>
       <button type="button" id="btnWallet" aria-label="Rewards">&#127942;</button>
       <button type="button" id="btnLocate" aria-label="Find my location">&#8982;</button>
       <button type="button" id="btnGear" aria-label="Settings">&#9881;</button>
@@ -165,6 +166,19 @@
   <footer class="cf">
     <p id="cErr" class="err" role="alert"></p>
     <button type="button" id="cSend" class="primary">SEND MISSION</button>
+  </footer>
+</section>
+
+<!-- ============ FAMILY ============ -->
+<section id="family" class="screen hidden">
+  <header class="ch">
+    <button type="button" id="fmX" aria-label="Close">&#10005;</button>
+    <div><h2>FAMILY</h2><p>Names, WhatsApp numbers and colours. Saved for everyone.</p></div>
+  </header>
+  <div id="fmBody" class="cbody"></div>
+  <footer class="cf">
+    <p id="fmErr" class="err" role="alert"></p>
+    <div class="fm-row"><button type="button" id="fmAdd" class="ghost">+ ADD</button><button type="button" id="fmSave" class="primary">SAVE FAMILY</button></div>
   </footer>
 </section>
 
