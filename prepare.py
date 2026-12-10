@@ -306,4 +306,41 @@ open('android/app/src/main/res/xml/file_paths.xml', 'w', encoding='utf-8').write
     <files-path name="my_files" path="." />
 </paths>
 """)
+
+# 6. Web version for iPhone: the same app as a home-screen web app, published on GitHub Pages ------------
+shutil.rmtree('web', ignore_errors=True)
+shutil.copytree('www', 'web')
+ver_js = open('web/version.js', encoding='utf-8').read().rstrip()
+# the web page is always the latest version, so it has no in-app updater
+open('web/version.js', 'w', encoding='utf-8').write(ver_js + '\nwindow.MB_BUILD.web = true;\n')
+art(180).save('web/apple-touch-icon.png')
+art(192).save('web/icon-192.png')
+art(512).save('web/icon-512.png')
+open('web/manifest.webmanifest', 'w', encoding='utf-8').write("""{
+  "name": "SASANEEPRA",
+  "short_name": "SASANEEPRA",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#0B0D16",
+  "theme_color": "#12162b",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" }
+  ]
+}
+""")
+head_tags = """<meta name="theme-color" content="#12162b">
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="apple-touch-icon" href="apple-touch-icon.png">
+<link rel="icon" href="icon-192.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="SASANEEPRA">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">"""
+html = open('web/index.html', encoding='utf-8').read()
+assert '<meta name="theme-color" content="#12162b">' in html
+open('web/index.html', 'w', encoding='utf-8').write(html.replace('<meta name="theme-color" content="#12162b">', head_tags, 1))
+
 print('prepare.py finished OK')

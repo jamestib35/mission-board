@@ -434,7 +434,7 @@
     if (Core.can(m, cfg.me, 'complete')) btn('COMPLETE', 'go', function () { return doAction(m, 'complete'); });
     if (Core.can(m, cfg.me, 'pay')) btn('MARK REWARD PAID', 'gold', function () { return doAction(m, 'pay'); });
     var nav = el('button', 'nav', 'NAVIGATE'); nav.type = 'button';
-    nav.addEventListener('click', function () { window.open('https://www.google.com/maps/dir/?api=1&destination=' + m.lat + ',' + m.lng, '_system'); });
+    nav.addEventListener('click', function () { window.open('https://www.google.com/maps/dir/?api=1&destination=' + m.lat + ',' + m.lng, (window.MB_BUILD && window.MB_BUILD.web) ? '_blank' : '_system'); });
     act.appendChild(nav);
     var hasMore = false;
     if (Core.can(m, cfg.me, 'resend')) { hasMore = true; btn('RESEND WHATSAPP', 'nav', function () { return resend(m); }, more); }
@@ -983,6 +983,7 @@
     } catch (e) { if (manual) toast(e.message, 'err', 6000); }
   }
   function checkUpdatesMaybe() {
+    if (BUILD.web) return;
     if (BUILD.repo && Date.now() - Number(lsGet(LS_CHECK) || 0) > 6 * 3600 * 1000) checkUpdates(false);
   }
   function showBanner(force) {
@@ -1015,6 +1016,7 @@
   $('#chkUpd').addEventListener('click', function () { checkUpdates(true); });
 
   function renderVersion() {
+    if (BUILD.web) { $('#verBox').classList.add('hidden'); return; }
     $('#verInfo').textContent = 'Installed: v' + BUILD.code + ' (' + BUILD.name + ')' + (BUILD.repo ? '' : '  \u00B7  development build');
     renderReleases();
   }
