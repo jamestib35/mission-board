@@ -13,6 +13,7 @@
   var archiveOpen = false;     // the missions list is showing the archive
   var api = null, map = null, tempMarker = null, meMarker = null, pollTimer = null, toastTimer = null;
   var rosterTick = 0;
+  function stKey(m) { return m.status + (m.claimedAt ? '+' : ''); }
   var markers = {}, missions = [], prevStatus = null, selectedId = null, fitted = false, lastTo = '', activeCity = 'blr';
 
   // ---------- helpers ----------
@@ -285,10 +286,10 @@
       if (prevStatus !== null) {
         list.forEach(function (m) {
           if (prevStatus[m.id] == null) { if (m.to === cfg.me && m.by !== cfg.me && m.status === 'new') fresh.push(m); }
-          else if (prevStatus[m.id] !== m.status && m.by === cfg.me && m.to !== cfg.me && (m.status === 'accepted' || m.status === 'done')) updates.push(m);
+          else if (prevStatus[m.id] !== stKey(m) && m.by === cfg.me && m.to !== cfg.me && (m.status === 'accepted' || m.status === 'done' || (m.claimedAt && isOpen(m)))) updates.push(m);
         });
       }
-      var snap = {}; list.forEach(function (m) { snap[m.id] = m.status; }); prevStatus = snap;
+      var snap = {}; list.forEach(function (m) { snap[m.id] = stKey(m); }); prevStatus = snap;
       missions = list;
       render();
       autoBackup();
@@ -300,7 +301,8 @@
       } else if (updates.length) {
         var u = updates[0];
         vibrate(120);
-        toast(nm(u.to) + (u.status === 'done' ? ' completed: ' : ' accepted: ') + u.title + (u.status === 'done' && Core.hasReward(u) ? '  \uD83C\uDFC6 reward to pay: ' + Core.rewardText(u) : ''), 'ok', 7000);
+        if (u.claimedAt && isOpen(u)) toast(nm(u.to) + ' says it is done: ' + u.title + '. Open it to confirm.', 'ok', 8000);
+        else toast(nm(u.to) + (u.status === 'done' ? ' completed: ' : ' accepted: ') + u.title + (u.status === 'done' && Core.hasReward(u) ? '  \uD83C\uDFC6 reward to pay: ' + Core.rewardText(u) : ''), 'ok', 7000);
       }
     } catch (e) {
       setSync('bad');
@@ -430,6 +432,12 @@
       box.appendChild(rw);
     }
 
+    if (m.by !== m.to && (m.status === 'new' || m.status === 'accepted')) {
+      var cm = m.completion || 'anyone', hint = '';
+      if (m.to === cfg.me) hint = m.claimedAt ? 'You said it is done. Waiting for ' + nm(m.by) + ' to confirm.' : cm === 'sender' ? 'Only ' + nm(m.by) + ' can mark this one complete.' : cm === 'confirm' ? 'Tap I\'M DONE when finished; ' + nm(m.by) + ' confirms.' : '';
+      else if (m.by === cfg.me) hint = m.claimedAt ? nm(m.to) + ' says it is done. Confirm it, or tap NOT YET.' : cm === 'sender' ? 'Only you can mark this one complete.' : cm === 'confirm' ? 'When ' + nm(m.to) + ' says it is done, you confirm.' : '';
+      if (hint) box.appendChild(el('div', 'meta', hint));
+    }
     var act = el('div', 'mc-actions'), more = el('div', 'mc-more' + (moreOpen ? '' : ' hidden'));
     function btn(label, cls, fn, into) {
       var b = el('button', cls, label); b.type = 'button';
@@ -437,7 +445,9 @@
       (into || act).appendChild(b);
     }
     if (Core.can(m, cfg.me, 'accept')) btn('ACCEPT', 'go', function () { return doAction(m, 'accept'); });
-    if (Core.can(m, cfg.me, 'complete')) btn('COMPLETE', 'go', function () { return doAction(m, 'complete'); });
+    if (Core.can(m, cfg.me, 'claim')) btn('I\'M DONE', 'go', function () { return doAction(m, 'claim'); });
+    if (Core.can(m, cfg.me, 'complete')) btn(m.claimedAt && m.by !== m.to ? 'CONFIRM DONE' : 'COMPLETE', 'go', function () { return doAction(m, 'complete'); });
+    if (Core.can(m, cfg.me, 'unclaim')) btn('NOT YET', 'nav', function () { return doAction(m, 'unclaim'); });
     if (Core.can(m, cfg.me, 'pay')) btn('MARK REWARD PAID', 'gold', function () { return doAction(m, 'pay'); });
     var nav = el('button', 'nav', 'NAVIGATE'); nav.type = 'button';
     nav.addEventListener('click', function () { window.open('https://www.google.com/maps/dir/?api=1&destination=' + m.lat + ',' + m.lng, (window.MB_BUILD && window.MB_BUILD.web) ? '_blank' : '_system'); });
@@ -468,16 +478,23 @@
         if (!Core.can(m, cfg.me, 'pay')) throw new Error('Only ' + nm(m.by) + ' can mark this reward as paid');
         next = Object.assign({}, m, { paid: true, paidAt: Date.now(), updatedAt: Date.now() });
         patch = { paid: true, paidAt: next.paidAt, updatedAt: next.updatedAt };
+      } else if (action === 'claim' || action === 'unclaim') {
+        if (!Core.can(m, cfg.me, action)) throw new Error(action === 'claim' ? 'Not allowed' : 'Only ' + nm(m.by) + ' can do that');
+        next = Object.assign({}, m, { updatedAt: Date.now() });
+        if (action === 'claim') next.claimedAt = next.updatedAt; else delete next.claimedAt;
+        patch = { claimedAt: action === 'claim' ? next.claimedAt : null, updatedAt: next.updatedAt };
       } else {
         next = Core.transition(m, action);
         patch = { status: next.status, updatedAt: next.updatedAt };
+        if (action === 'reopen') patch.claimedAt = null;
       }
       await api.patch(m.id, patch);
       missions = missions.map(function (x) { return x.id === m.id ? next : x; });
-      if (prevStatus) prevStatus[m.id] = next.status;
+      if (prevStatus) prevStatus[m.id] = stKey(next);
       render();
       if (action === 'complete') { vibrate(80); toast('MISSION COMPLETE' + (Core.hasReward(m) ? '  \uD83C\uDFC6 You earned ' + Core.rewardText(m) : ''), 'ok', 6000); }
       if (action === 'pay') toast('Marked as paid', 'ok');
+      if (action === 'claim') { vibrate(60); toast('Told ' + nm(m.by) + ' you are done. Waiting for them to confirm.', 'ok', 6000); }
     } catch (e) { toast(e.message, 'err'); }
   }
   async function resend(m) {
@@ -725,6 +742,7 @@
     cmp = { to: (lastTo && live().some(function (p) { return p.id === lastTo; })) ? lastTo : (others[0] || live()[0]).id, type: 'other', stars: 3, lat: null, lng: null };
     titleAuto = false; placeAuto = false;
     ['#cTitle', '#cNotes', '#cPlace', '#cDue', '#cAmt', '#cNote'].forEach(function (s) { $(s).value = ''; });
+    $('#cMode').value = 'confirm';
     $('#cErr').textContent = ''; $('#cLocName').textContent = 'No place chosen yet'; $('#cLocSub').textContent = 'Search for it, use your location, or pick it on the map.';
     $('#cLocMini').classList.add('hidden');
     var s = $('#cSend'); s.disabled = false; s.textContent = 'SEND MISSION';
@@ -792,13 +810,13 @@
     var m = Core.makeMission({
       title: title, place: $('#cPlace').value, due: $('#cDue').value, notes: $('#cNotes').value,
       rewardAmt: $('#cAmt').value, rewardNote: $('#cNote').value,
-      stars: cmp.stars, lat: cmp.lat, lng: cmp.lng, by: cfg.me, to: cmp.to
+      stars: cmp.stars, lat: cmp.lat, lng: cmp.lng, by: cfg.me, to: cmp.to, completion: $('#cMode').value
     });
     m.type = cmp.type;
     try { await api.put(m); }
     catch (e) { toast('Could not save the mission: ' + e.message, 'err', 7000); btn.disabled = false; btn.textContent = 'SEND MISSION'; return; }
     lastTo = cmp.to;
-    missions.push(m); if (prevStatus) prevStatus[m.id] = m.status;
+    missions.push(m); if (prevStatus) prevStatus[m.id] = stKey(m);
     if (view === 'mine' && m.to !== cfg.me) { view = 'by'; syncChips(); }
     closeCompose();
     selectMission(m.id);
