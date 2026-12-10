@@ -1,6 +1,6 @@
 {
   "appId": "com.family.missionboard",
-  "appName": "Mission Board",
+  "appName": "SASANEEPRA",
   "webDir": "www",
   "server": { "androidScheme": "https" },
   "plugins": { "CapacitorHttp": { "enabled": true } },
