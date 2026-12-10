@@ -103,3 +103,23 @@ jobs:
           name: Mission Board v${{ steps.ver.outputs.code }}${{ inputs.rollback_tag && ' (rollback)' || '' }}
           body_path: notes.txt
           files: mission-board-v${{ steps.ver.outputs.code }}.apk
+
+      # Also publish the same app as a web app for iPhone (Safari > Share > Add to Home Screen).
+      - name: Package the web version
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: web
+
+  pages:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - name: Publish the web version
+        id: deployment
+        uses: actions/deploy-pages@v4
