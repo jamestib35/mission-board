@@ -127,12 +127,12 @@
     <div class="who" id="cWho"></div>
 
     <label>What needs doing
-      <input id="cTitle" maxlength="100" placeholder="e.g. Bring her coffee" autocomplete="off">
+      <input id="cTitle" maxlength="100" placeholder="e.g. Bring her coffee" spellcheck="true" autocorrect="on" autocapitalize="sentences">
     </label>
     <div class="kinds" id="cKinds"></div>
 
     <label>Details <small>(optional)</small>
-      <textarea id="cNotes" rows="2" maxlength="500" placeholder="e.g. Iced americano please. I'm so sleepy"></textarea>
+      <textarea id="cNotes" rows="2" maxlength="500" placeholder="e.g. Iced americano please. I'm so sleepy" spellcheck="true" autocorrect="on" autocapitalize="sentences"></textarea>
     </label>
 
     <label>Place</label>
@@ -149,7 +149,7 @@
       </div>
     </div>
     <label>Place name <small>(shown on the card)</small>
-      <input id="cPlace" maxlength="120" placeholder="e.g. Koramangala post office" autocomplete="off">
+      <input id="cPlace" maxlength="120" placeholder="e.g. Koramangala post office" spellcheck="true" autocapitalize="words">
     </label>
 
     <label>Due <small>(optional)</small>
@@ -157,7 +157,7 @@
     </label>
 
     <label>Reward <small>(optional)</small></label>
-    <div class="row"><input id="cAmt" type="number" inputmode="numeric" min="0" max="100000" placeholder="&#8377; amount"><input id="cNote" maxlength="80" placeholder="or a treat, e.g. ice cream"></div>
+    <div class="row"><input id="cAmt" type="number" inputmode="numeric" min="0" max="100000" placeholder="&#8377; amount"><input id="cNote" maxlength="80" placeholder="or a treat, e.g. ice cream" spellcheck="true" autocorrect="on" autocapitalize="sentences"></div>
     <div class="quick" id="cAmtQuick"><button type="button" data-v="20">&#8377;20</button><button type="button" data-v="50">&#8377;50</button><button type="button" data-v="100">&#8377;100</button><button type="button" data-v="200">&#8377;200</button></div>
 
     <label>Priority <small id="cHeartTxt"></small></label>

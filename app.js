@@ -466,7 +466,7 @@
     catch (e) { toast('WhatsApp failed: ' + Core.friendlyWaError(e), 'warn', 8000); }
   }
   // Whoever created a mission or received it may remove it. Finished ones with an unpaid reward are kept by CLEAR FINISHED.
-  function canRemove(m) { return m.by === cfg.me || m.to === cfg.me; }
+  function canRemove(m) { return m.by === cfg.me; }
   function removable(m) { return canRemove(m) && (m.status === 'cancelled' || (m.status === 'done' && !(Core.hasReward(m) && !m.paid))); }
   async function clearFinished(items) {
     if (!window.confirm('Remove ' + items.length + ' finished or cancelled mission' + (items.length === 1 ? '' : 's') + ' for everyone? Unpaid rewards are kept. This cannot be undone.')) return;

@@ -127,11 +127,12 @@
     return out;
   }
 
-  // Who may do what. The assignee and the person who created the mission can move it along; only the creator can cancel/delete/resend.
+  // Who may do what. Only the assignee can accept a mission; the assignee and the creator can complete/reopen it; only the creator can cancel/delete/resend.
   function can(m, me, action) {
     var mine = m.to === me, mineBy = m.by === me;
     switch (action) {
-      case 'accept': case 'complete': return (mine || mineBy) && TRANSITIONS[action].from.indexOf(m.status) !== -1;
+      case 'accept': return mine && TRANSITIONS.accept.from.indexOf(m.status) !== -1;
+      case 'complete': return (mine || mineBy) && TRANSITIONS.complete.from.indexOf(m.status) !== -1;
       case 'reopen': return (mine || mineBy) && TRANSITIONS.reopen.from.indexOf(m.status) !== -1;
       case 'cancel': return mineBy && TRANSITIONS.cancel.from.indexOf(m.status) !== -1;
       case 'resend': return mineBy && m.to !== me && (m.status === 'new' || m.status === 'accepted');
