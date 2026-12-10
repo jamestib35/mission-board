@@ -34,6 +34,9 @@
       </div>
     </label>
 
+    <label>Family WhatsApp numbers <small>(10-digit Indian numbers get +91 automatically)</small></label>
+    <div id="numbers"></div>
+
     <details id="waBox">
       <summary>WhatsApp Cloud API</summary>
       <label>Phone number ID <input id="fPid" inputmode="numeric" autocomplete="off"></label>
@@ -42,8 +45,6 @@
         <label>Template name <input id="fTpl" value="mission_assigned" autocomplete="off"></label>
         <label>Language <input id="fLang" value="en" autocomplete="off"></label>
       </div>
-      <label>Family WhatsApp numbers <small>(with country code, e.g. 919876543210)</small></label>
-      <div id="numbers"></div>
     </details>
 
     <details id="verBox">
@@ -125,6 +126,7 @@
   <div id="cBody" class="cbody">
     <label>For</label>
     <div class="who" id="cWho"></div>
+    <button type="button" id="cWhoHint" class="hidden"></button>
 
     <label>What needs doing
       <input id="cTitle" maxlength="100" placeholder="e.g. Bring her coffee" spellcheck="true" autocorrect="on" autocapitalize="sentences">
