@@ -37,6 +37,16 @@
     <label>Family WhatsApp numbers <small>(10-digit Indian numbers get +91 automatically)</small></label>
     <div id="numbers"></div>
 
+    <label>Auto-archive finished missions <small>(hides them from the map and lists, rewards still count)</small>
+      <select id="fArch">
+        <option value="1">After 1 day</option>
+        <option value="3">After 3 days</option>
+        <option value="7">After 7 days</option>
+        <option value="30">After 30 days</option>
+        <option value="0">Never</option>
+      </select>
+    </label>
+
     <details id="waBox">
       <summary>WhatsApp Cloud API</summary>
       <label>Phone number ID <input id="fPid" inputmode="numeric" autocomplete="off"></label>
