@@ -268,3 +268,20 @@ body.sheet-open #updBanner { display: none; }
 
 /* keep every Leaflet layer and control inside its own map (below the cards and bars) */
 #map, #pkMap, #cLocMiniMap { z-index: 0; }
+
+/* ---------- family screen ---------- */
+#family { z-index: 1550; background: var(--bg); display: flex; flex-direction: column; }
+.fm-card { margin-top: 12px; padding: 12px; background: var(--navy); border: 1px solid var(--line); border-top: 3px solid var(--pink); border-radius: 12px; }
+.fm-top { display: flex; align-items: center; gap: 10px; }
+.fm-top input { margin: 0; flex: 1; font-weight: 600; }
+.fm-av { flex: 0 0 40px; height: 40px; display: grid; place-items: center; border-radius: 50%; font: 700 22px var(--head); color: #1d2245; }
+.fm-you { font: 700 11px var(--head); letter-spacing: 1.4px; padding: 3px 7px; border-radius: 4px; background: var(--cyan); color: #04202a; }
+button.fm-rm { flex: 0 0 34px; width: 34px; height: 34px; padding: 0; border-radius: 50%; font-size: 14px; letter-spacing: 0; background: rgba(255, 90, 90, .16); color: #ff8f8f; }
+.fm-card > input { margin-top: 10px; }
+.fm-sw { display: flex; gap: 8px; margin-top: 10px; }
+.fm-sw button { flex: 1; height: 28px; padding: 0; border-radius: 14px; border: 2px solid transparent; }
+.fm-sw button.on { border-color: #fff; box-shadow: 0 0 0 2px rgba(255, 255, 255, .25); }
+.cf .fm-row { display: flex; gap: 8px; }
+.cf .fm-row button { margin-top: 0; }
+.cf .fm-row button.ghost { flex: 0 0 auto; }
+.cf .fm-row button.primary { flex: 1; }
