@@ -168,6 +168,14 @@
       <input id="cDue" type="datetime-local">
     </label>
 
+    <label>Who marks it complete
+      <select id="cMode">
+        <option value="confirm">Receiver says done, I confirm</option>
+        <option value="sender">Only I can mark it complete</option>
+        <option value="anyone">Either of us</option>
+      </select>
+    </label>
+
     <label>Reward <small>(optional)</small></label>
     <div class="row"><input id="cAmt" type="number" inputmode="numeric" min="0" max="100000" placeholder="&#8377; amount"><input id="cNote" maxlength="80" placeholder="or a treat, e.g. ice cream" spellcheck="true" autocorrect="on" autocapitalize="sentences"></div>
     <div class="quick" id="cAmtQuick"><button type="button" data-v="20">&#8377;20</button><button type="button" data-v="50">&#8377;50</button><button type="button" data-v="100">&#8377;100</button><button type="button" data-v="200">&#8377;200</button></div>
