@@ -60,6 +60,15 @@
     }
     return '+' + d;
   }
+  // A finished mission (cancelled, or done with nothing left to pay) is archived automatically once it has been
+  // finished for `days` days. days = 0 means never. Nothing is deleted or written to the database: it is only hidden.
+  function isArchived(m, days, now) {
+    days = Number(days);
+    if (!(days > 0)) return false;
+    var finished = m.status === 'cancelled' || (m.status === 'done' && !(hasReward(m) && !m.paid));
+    if (!finished) return false;
+    return ((now || Date.now()) - (m.updatedAt || m.createdAt || 0)) >= days * 86400000;
+  }
   function phoneOk(p) { var d = digits(p); return d.length >= 8 && d.length <= 15 && d.charAt(0) !== '0'; }
   function formatPhone(p) {
     var d = digits(p);
@@ -364,7 +373,7 @@
 
   return {
     STATUS: STATUS, DEFAULT_PEOPLE: DEFAULT_PEOPLE, CITIES: CITIES, distKm: distKm, nearestCity: nearestCity, clonePeople: clonePeople, personById: personById, nameOf: nameOf,
-    digits: digits, normalizePhone: normalizePhone, phoneOk: phoneOk, formatPhone: formatPhone, cleanParam: cleanParam, starsText: starsText, formatDue: formatDue,
+    digits: digits, normalizePhone: normalizePhone, isArchived: isArchived, phoneOk: phoneOk, formatPhone: formatPhone, cleanParam: cleanParam, starsText: starsText, formatDue: formatDue,
     makeMission: makeMission, hasReward: hasReward, rewardText: rewardText, wallet: wallet, transition: transition, can: can, filterMissions: filterMissions, sortMissions: sortMissions, counts: counts,
     encodeSetup: encodeSetup, decodeSetup: decodeSetup, validateConfig: validateConfig, randomCode: randomCode,
     parseReleases: parseReleases, pickUpdate: pickUpdate, backupsToPrune: backupsToPrune, todayKey: todayKey,

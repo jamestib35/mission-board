@@ -10,19 +10,21 @@
   var cfg = loadCfg();
   var view = 'mine';           // 'mine' | 'by' | 'all'
   var listMode = 'list';       // 'list' | 'wallet'
+  var archiveOpen = false;     // the missions list is showing the archive
   var api = null, map = null, tempMarker = null, meMarker = null, pollTimer = null, toastTimer = null;
   var rosterTick = 0;
   var markers = {}, missions = [], prevStatus = null, selectedId = null, fitted = false, lastTo = '', activeCity = 'blr';
 
   // ---------- helpers ----------
   function loadCfg() {
-    var base = { me: '', dbUrl: '', code: '', rosterAt: 0, wa: { phoneId: '', token: '', template: 'mission_assigned', lang: 'en' }, people: cloneP(Core.clonePeople()) };
+    var base = { me: '', dbUrl: '', code: '', rosterAt: 0, archiveDays: 1, wa: { phoneId: '', token: '', template: 'mission_assigned', lang: 'en' }, people: cloneP(Core.clonePeople()) };
     try {
       var c = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
       if (c) {
         base.me = c.me || ''; base.dbUrl = c.dbUrl || ''; base.code = c.code || '';
         if (c.wa) base.wa = { phoneId: c.wa.phoneId || '', token: c.wa.token || '', template: c.wa.template || 'mission_assigned', lang: c.wa.lang || 'en' };
         base.rosterAt = Number(c.rosterAt) || 0;
+        if (c.archiveDays != null && !isNaN(Number(c.archiveDays))) base.archiveDays = Number(c.archiveDays);
         if (Array.isArray(c.people)) { var cp = cloneP(c.people).filter(function (p) { return p.id && p.name; }); if (cp.length) base.people = cp; }
       }
     } catch (e) { /* ignore */ }
@@ -55,7 +57,10 @@
   function vibrate(p) { try { if (navigator.vibrate) navigator.vibrate(p); } catch (e) { /* ignore */ } }
   // hide floating banners while a sheet or list is open
   function syncOverlay() { document.body.classList.toggle('sheet-open', !$('#mcard').classList.contains('hidden') || !$('#list').classList.contains('hidden')); }
-  function visible() { return Core.filterMissions(missions, view, cfg.me); }
+  function isArch(m) { return Core.isArchived(m, cfg.archiveDays); }
+  // finished missions are archived automatically; the one whose card is open stays visible until the card closes
+  function visible() { return Core.filterMissions(missions.filter(function (m) { return !isArch(m) || m.id === selectedId; }), view, cfg.me); }
+  function archivedMissions() { return Core.filterMissions(missions.filter(isArch), view, cfg.me).sort(function (a, b) { return (b.updatedAt || 0) - (a.updatedAt || 0); }); }
 
   // ---------- setup screen ----------
   function buildPeopleUI() {
@@ -83,6 +88,7 @@
     $('#fTok').value = cfg.wa.token || '';
     $('#fTpl').value = cfg.wa.template || 'mission_assigned';
     $('#fLang').value = cfg.wa.lang || 'en';
+    $('#fArch').value = String(cfg.archiveDays == null ? 1 : cfg.archiveDays);
     renderVersion();
   }
   function readSetup() {
@@ -91,7 +97,7 @@
       var p = Core.personById(people, i.dataset.id); if (p) p.phone = Core.normalizePhone(i.value);
     });
     return {
-      me: cfg.me, dbUrl: $('#fDb').value.trim(), code: $('#fFam').value.trim(), people: people, rosterAt: cfg.rosterAt || 0,
+      me: cfg.me, dbUrl: $('#fDb').value.trim(), code: $('#fFam').value.trim(), people: people, rosterAt: cfg.rosterAt || 0, archiveDays: Number($('#fArch').value) || 0,
       wa: { phoneId: $('#fPid').value.trim(), token: $('#fTok').value.trim(), template: $('#fTpl').value.trim() || 'mission_assigned', lang: $('#fLang').value.trim() || 'en' }
     };
   }
@@ -514,8 +520,12 @@
     var box = $('#list'); box.innerHTML = '';
     var x = el('button', 'x', '\u2715'); x.type = 'button'; x.addEventListener('click', function () { closeList(); });
     box.appendChild(x);
-    box.appendChild(el('h2', null, view === 'mine' ? 'For me' : view === 'by' ? 'From me' : 'All missions'));
-    var list = Core.sortMissions(visible());
+    var arch = archivedMissions();
+    if (archiveOpen && !arch.length) archiveOpen = false;
+    var scope = view === 'mine' ? 'For me' : view === 'by' ? 'From me' : 'All missions';
+    box.appendChild(el('h2', null, archiveOpen ? 'Archive: ' + scope.toLowerCase() : scope));
+    if (archiveOpen) box.appendChild(el('div', 'meta', 'Finished missions move here after ' + cfg.archiveDays + (cfg.archiveDays === 1 ? ' day' : ' days') + '. Open one and use the \u22EF menu, then REOPEN, to bring it back.'));
+    var list = archiveOpen ? arch : Core.sortMissions(visible());
     if (!list.length) box.appendChild(el('div', 'empty', 'Nothing here yet. Tap + NEW MISSION to add one.'));
     list.forEach(function (m) {
       var it = el('div', 'item');
@@ -527,6 +537,11 @@
       it.addEventListener('click', function () { selectMission(m.id); });
       box.appendChild(it);
     });
+    if (archiveOpen || arch.length) {
+      var ab = el('button', 'ghost clearbtn', archiveOpen ? 'BACK TO MISSIONS' : 'ARCHIVE (' + arch.length + ')'); ab.type = 'button';
+      ab.addEventListener('click', function () { archiveOpen = !archiveOpen; renderList(); box.scrollTop = 0; });
+      box.appendChild(ab);
+    }
     var fin = list.filter(removable);
     if (fin.length) {
       var cl = el('button', 'ghost clearbtn', 'CLEAR ' + fin.length + ' FINISHED'); cl.type = 'button';
@@ -570,7 +585,7 @@
   }
 
   function openList(mode) {
-    listMode = mode || 'list'; closeSheet(); renderList();
+    listMode = mode || 'list'; archiveOpen = false; closeSheet(); renderList();
     $('#list').classList.remove('hidden'); syncOverlay();
   }
   function closeList() {

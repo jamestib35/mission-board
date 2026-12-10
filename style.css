@@ -300,3 +300,7 @@ button.fm-rm { flex: 0 0 34px; width: 34px; height: 34px; padding: 0; border-rad
 /* ---------- iPhone / web app ---------- */
 @supports (height: 100dvh) { html, body { height: 100dvh; } }
 @supports (-webkit-touch-callout: none) { input, textarea, select { font-size: 16px; } }
+
+/* ---------- archive ---------- */
+select { width: 100%; margin-top: 5px; padding: 11px 12px; color: var(--text); background: rgba(255, 255, 255, .06); border: 1px solid var(--line); border-radius: 8px; font: 15px system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
+select option { color: #111; }
