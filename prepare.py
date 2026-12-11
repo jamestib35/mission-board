@@ -9,6 +9,11 @@ def sh(*a):
     subprocess.run(a, check=True)
 
 
+# MB_PLAY=1 builds the Google Play version: its own app id, no self-updater, no "install packages" permission.
+PLAY = os.environ.get('MB_PLAY') == '1'
+PLAY_ID = 'com.famneedme.app'
+
+
 # 1. Assemble the web app folder (www) ---------------------------------------------------------
 shutil.rmtree('www', ignore_errors=True)
 os.makedirs('www/vendor/images')
@@ -45,6 +50,9 @@ def mbVersionName = System.getenv("MB_VERSION_NAME") ?: "1.0"
 android {''', 1)
     s = re.sub(r'versionCode \d+', 'versionCode mbVersionCode', s)
     s = re.sub(r'versionName "[^"]*"', 'versionName mbVersionName', s)
+    if PLAY:
+        s, n = re.subn(r'applicationId\s*=?\s*"com\.family\.missionboard"', 'applicationId "%s"' % PLAY_ID, s)
+        assert n == 1, 'could not set the Play application id'
     s = s.replace('    buildTypes {', '''    signingConfigs {
         release {
             def ks = System.getenv("KEYSTORE_PATH")
@@ -72,6 +80,9 @@ edit('android/app/src/main/AndroidManifest.xml', lambda s: s.replace(
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-feature android:name="android.hardware.location.gps" android:required="false" />''').replace(
     'android:allowBackup="true"', 'android:allowBackup="false" android:usesCleartextTraffic="false"'))
+if PLAY:   # Google Play handles updates, so the app must not ask to install other apps
+    edit('android/app/src/main/AndroidManifest.xml', lambda s: s.replace(
+        '    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />\n', ''))
 edit('android/app/src/main/res/values/ic_launcher_background.xml', lambda s: s.replace('#FFFFFF', '#0B0D16'))
 
 # 4. App icon (drawn here, original artwork: neon sunset, striped sun, palms, map pin) ---------
@@ -210,12 +221,12 @@ import com.getcapacitor.BridgeActivity;
 public class MainActivity extends BridgeActivity {
     @Override
     public void onCreate(Bundle savedInstanceState) {
-        registerPlugin(UpdaterPlugin.class);
+        %s
         super.onCreate(savedInstanceState);
     }
 }
-""")
-open(pkg_dir + 'UpdaterPlugin.java', 'w', encoding='utf-8').write("""package com.family.missionboard;
+""" % ('' if PLAY else 'registerPlugin(UpdaterPlugin.class);'))
+open(pkg_dir + ('UpdaterPlugin.java.unused' if PLAY else 'UpdaterPlugin.java'), 'w', encoding='utf-8').write("""package com.family.missionboard;
 
 import android.content.Intent;
 import android.net.Uri;

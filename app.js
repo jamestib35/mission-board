@@ -1146,7 +1146,7 @@
     } catch (e) { if (manual) toast(e.message, 'err', 6000); }
   }
   function checkUpdatesMaybe() {
-    if (BUILD.web) return;
+    if (BUILD.web || BUILD.play) return;
     if (BUILD.repo && Date.now() - Number(lsGet(LS_CHECK) || 0) > 6 * 3600 * 1000) checkUpdates(false);
   }
   function showBanner(force) {
@@ -1179,7 +1179,7 @@
   $('#chkUpd').addEventListener('click', function () { checkUpdates(true); });
 
   function renderVersion() {
-    if (BUILD.web) { $('#verBox').classList.add('hidden'); return; }
+    if (BUILD.web || BUILD.play) { $('#verBox').classList.add('hidden'); return; }
     $('#verInfo').textContent = 'Installed: FamNeedMe V' + BUILD.name + ' (build ' + BUILD.code + ')' + (BUILD.repo ? '' : '  \u00B7  development build');
     renderReleases();
   }
@@ -1253,6 +1253,7 @@
   var SHARED_DB = 'https://family-mission-board-315e9-default-rtdb.firebaseio.com';
   var APK_LINK = 'https://github.com/jamestib35/mission-board/releases/latest';
   var WEB_LINK = 'https://jamestib35.github.io/mission-board/';
+  var IS_PLAY = !!(window.MB_BUILD && window.MB_BUILD.play);   // the Google Play version: updates come from Play, not GitHub
   function wcShow(id) {
     ['wcHome', 'wcCreate', 'wcJoinBox'].forEach(function (x) { $('#' + x).classList.toggle('hidden', x !== id); });
     $('#wcErr').textContent = '';
@@ -1340,7 +1341,7 @@
   // Invite: a message the family can paste into a phone. It carries only the family address, never WhatsApp keys or numbers.
   $('#fmInvite').addEventListener('click', async function () {
     if (!cfg.dbUrl || !cfg.code) { $('#fmErr').textContent = 'Finish the setup first.'; return; }
-    var text = 'Join our family on FamNeedMe (family mission board).\n\n1. iPhone: open ' + WEB_LINK + ' in Safari, tap Share, then Add to Home Screen.\n   Android: install the app from ' + APK_LINK + '\n2. Tap JOIN WITH AN INVITE and paste this whole message.\n\n' + Core.encodeInvite(cfg.dbUrl, cfg.code) + '\n\n(Keep this private: anyone with it can see our missions.)';
+    var text = 'Join our family on FamNeedMe (family mission board).\n\n1. iPhone: open ' + WEB_LINK + ' in Safari, tap Share, then Add to Home Screen.\n   Android: ' + (IS_PLAY ? 'search for FamNeedMe on Google Play and install it.' : 'install the app from ' + APK_LINK) + '\n2. Tap JOIN WITH AN INVITE and paste this whole message.\n\n' + Core.encodeInvite(cfg.dbUrl, cfg.code) + '\n\n(Keep this private: anyone with it can see our missions.)';
     try { if (navigator.share) { await navigator.share({ text: text }); return; } } catch (e) { /* cancelled: fall through to copy */ }
     try { await navigator.clipboard.writeText(text); toast('Invite copied. Paste it into WhatsApp.', 'ok'); }
     catch (e) { $('#fmErr').textContent = 'Could not copy the invite on this phone.'; }
@@ -1535,6 +1536,7 @@
   function guideSteps(os) {
     var install = os === 'ios'
       ? { icon: '\uD83D\uDCF1', t: 'Install on iPhone', body: [['ol', ['Open ' + WEB_LINK + ' in Safari (not Chrome).', 'Tap the Share button (the square with an arrow).', 'Scroll and tap Add to Home Screen, then Add.', 'Open FamNeedMe from the new icon on your home screen.']], ['tip', 'iPhone runs the web version. Open it once a day so it stays fresh. Alerts show inside the app.']] }
+      : IS_PLAY ? { icon: '\uD83D\uDCF1', t: 'Install on Android', body: [['ol', ['Open Google Play and search for FamNeedMe.', 'Tap Install, then Open.', 'Updates arrive through Google Play like any other app.']], ['tip', 'If you were using the older FamNeedMe file from GitHub, install this one from Google Play and then remove the old one.']] }
       : { icon: '\uD83D\uDCF1', t: 'Install on Android', body: [['ol', ['Open ' + APK_LINK + ' and download the newest FamNeedMe-v....apk file.', 'Tap the downloaded file. If Android asks, allow Install unknown apps for your browser or Files app, then go back and tap Install.', 'Open FamNeedMe. Later updates come from inside the app: Settings, App version & updates.']], ['tip', 'Installing a newer version over the old one keeps your family and missions.']] };
     return [
       { icon: '\uD83C\uDFAF', t: 'Welcome to FamNeedMe V1.0', body: [['p', 'A shared mission board for your family. Ask someone to pick up milk or drop a parcel, pin the exact place on the map, add a treat or a rupee reward, and watch it get done.'], ['tip', 'Anyone can send a mission to anyone. Everyone sees their own board.']] },
