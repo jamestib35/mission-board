@@ -94,15 +94,15 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
-          cp app/build/outputs/apk/release/app-release.apk "../mission-board-v${MB_VERSION_CODE}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "../FamNeedMe-v${MB_VERSION_CODE}.apk"
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.code }}
-          name: Mission Board v${{ steps.ver.outputs.code }}${{ inputs.rollback_tag && ' (rollback)' || '' }}
+          name: FamNeedMe v${{ steps.ver.outputs.code }}${{ inputs.rollback_tag && ' (rollback)' || '' }}
           body_path: notes.txt
-          files: mission-board-v${{ steps.ver.outputs.code }}.apk
+          files: FamNeedMe-v${{ steps.ver.outputs.code }}.apk
 
       # Also publish the same app as a web app for iPhone (Safari > Share > Add to Home Screen).
       - name: Package the web version
