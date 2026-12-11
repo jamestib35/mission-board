@@ -54,10 +54,10 @@ jobs:
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
           if [ -n "$ROLLBACK" ]; then
             OLD="${ROLLBACK#v}"
-            echo "name=1.0.$CODE-rollback" >> "$GITHUB_OUTPUT"
+            echo "name=1.0-rollback" >> "$GITHUB_OUTPUT"
             printf 'Rollback of v%s. %s' "$OLD" "$NOTE" > notes.txt
           else
-            echo "name=1.0.$CODE" >> "$GITHUB_OUTPUT"
+            echo "name=1.0" >> "$GITHUB_OUTPUT"
             MSG="${NOTE:-$COMMIT_MSG}"
             printf '%s' "${MSG:-New version}" | head -c 300 > notes.txt
           fi
@@ -94,15 +94,15 @@ jobs:
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon
-          cp app/build/outputs/apk/release/app-release.apk "../FamNeedMe-v${MB_VERSION_CODE}.apk"
+          cp app/build/outputs/apk/release/app-release.apk "../FamNeedMe-V${MB_VERSION_NAME}-build${MB_VERSION_CODE}.apk"
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: v${{ steps.ver.outputs.code }}
-          name: FamNeedMe v${{ steps.ver.outputs.code }}${{ inputs.rollback_tag && ' (rollback)' || '' }}
+          name: FamNeedMe V${{ steps.ver.outputs.name }} (build ${{ steps.ver.outputs.code }})
           body_path: notes.txt
-          files: FamNeedMe-v${{ steps.ver.outputs.code }}.apk
+          files: FamNeedMe-V${{ steps.ver.outputs.name }}-build${{ steps.ver.outputs.code }}.apk
 
       # Also publish the same app as a web app for iPhone (Safari > Share > Add to Home Screen).
       - name: Package the web version
