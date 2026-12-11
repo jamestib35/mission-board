@@ -252,7 +252,8 @@
     b.addEventListener('click', function () { view = b.dataset.view; syncChips(); closeSheet(); render(); fitToMissions(); });
   });
 
-  function syncFamilyBadge() { $('#btnFamily').classList.toggle('needs', live().some(function (p) { return !Core.digits(p.phone); })); }
+  function waOn() { return !!(cfg.wa && cfg.wa.phoneId && cfg.wa.token); }
+  function syncFamilyBadge() { $('#btnFamily').classList.toggle('needs', waOn() && live().some(function (p) { return !Core.digits(p.phone); })); }
   function render() {
     syncFamilyBadge();
     var vis = visible(), c = Core.counts(vis);
@@ -721,7 +722,7 @@
       who.appendChild(b);
     });
     var tp = Core.personById(cfg.people, cmp.to), hint = $('#cWhoHint');
-    var miss = !!tp && tp.id !== cfg.me && !Core.digits(tp.phone);
+    var miss = waOn() && !!tp && tp.id !== cfg.me && !Core.digits(tp.phone);
     hint.classList.toggle('hidden', !miss);
     if (miss) hint.textContent = 'No WhatsApp number for ' + tp.name + ' yet. Tap to add it.';
   }
@@ -821,6 +822,7 @@
     closeCompose();
     selectMission(m.id);
     if (m.to === cfg.me) { toast('Mission saved for you', 'ok'); return; }
+    if (!cfg.wa.phoneId || !cfg.wa.token) { toast('Saved. ' + nm(m.to) + ' will see it in the app.', 'ok', 5000); return; }
     try { await Core.sendWhatsApp(cfg, m); toast('Sent to ' + nm(m.to) + ' on WhatsApp', 'ok'); vibrate(60); }
     catch (e) { toast('Saved on the board, but WhatsApp failed: ' + Core.friendlyWaError(e) + ' Open the pin and tap RESEND.', 'warn', 9000); }
   }
@@ -933,7 +935,7 @@
       var showHint = function () {
         var d = Core.digits(p.phone), ok = Core.phoneOk(p.phone);
         hint.className = 'fm-hint' + (!d ? ' warn' : (ok ? '' : ' bad')); ph.classList.toggle('bad', !!d && !ok);
-        hint.textContent = !d ? 'No number yet. Add one so ' + (p.name.trim() || 'they') + ' gets WhatsApp alerts.'
+        hint.textContent = !d ? (waOn() ? 'No number yet. Add one so ' + (p.name.trim() || 'they') + ' gets WhatsApp alerts.' : 'Optional: a number is only needed for WhatsApp alerts.')
           : (ok ? 'WhatsApp alerts go to ' + Core.formatPhone(p.phone) : 'This number looks wrong. Include the country code, e.g. +91.');
       };
       ph.addEventListener('input', function () { p.phone = Core.normalizePhone(ph.value); if (Core.phoneOk(p.phone)) showHint(); });
@@ -1117,7 +1119,110 @@
   }
   $('#bkNow').addEventListener('click', backupNow);
 
+  // ---------- welcome: start a new family / join with an invite ----------
+  // The shared database all families live in. Each family only ever touches its own random family code.
+  var SHARED_DB = 'https://family-mission-board-315e9-default-rtdb.firebaseio.com';
+  var APK_LINK = 'https://github.com/jamestib35/mission-board/releases/latest';
+  var WEB_LINK = 'https://jamestib35.github.io/mission-board/';
+  function wcShow(id) {
+    ['wcHome', 'wcCreate', 'wcJoinBox'].forEach(function (x) { $('#' + x).classList.toggle('hidden', x !== id); });
+    $('#wcErr').textContent = '';
+  }
+  function showWelcome() {
+    $('#setup').classList.add('hidden'); $('#main').classList.add('hidden'); $('#welcome').classList.remove('hidden');
+    wcShow('wcHome');
+  }
+  function wcOtherInput() {
+    var i = document.createElement('input'); i.maxLength = 20; i.autocomplete = 'off'; i.autocapitalize = 'words'; i.placeholder = 'Name'; i.spellcheck = false;
+    $('#wcOthers').appendChild(i); return i;
+  }
+  $('#wcNew').addEventListener('click', function () {
+    $('#wcOthers').innerHTML = ''; wcOtherInput(); wcOtherInput(); $('#wcMe').value = ''; wcShow('wcCreate'); $('#wcMe').focus();
+  });
+  $('#wcAddOther').addEventListener('click', function () {
+    if ($('#wcOthers').children.length >= 7) { $('#wcErr').textContent = 'Eight people is the limit.'; return; }
+    wcOtherInput().focus();
+  });
+  $('#wcJoin').addEventListener('click', function () { wcShow('wcJoinBox'); $('#wcWho').classList.add('hidden'); });
+  $('#wcAdv').addEventListener('click', function () { $('#welcome').classList.add('hidden'); $('#setup').classList.remove('hidden'); fillSetup(); });
+  document.querySelectorAll('.wcBack').forEach(function (b) { b.addEventListener('click', function () { wcShow('wcHome'); }); });
+
+  $('#wcMake').addEventListener('click', async function () {
+    var err = $('#wcErr'), btn = $('#wcMake');
+    var me = $('#wcMe').value.trim(), key = $('#wcKey').value.trim();
+    var others = [].map.call(document.querySelectorAll('#wcOthers input'), function (i) { return i.value.trim(); }).filter(Boolean);
+    if (!me) { err.textContent = 'Type your name.'; return; }
+    var names = [me].concat(others), seen = {};
+    for (var k = 0; k < names.length; k++) {
+      if (seen[names[k].toLowerCase()]) { err.textContent = names[k] + ' appears twice. Give each person a different name.'; return; }
+      seen[names[k].toLowerCase()] = 1;
+    }
+    if (!key) { err.textContent = 'Type the creation key.'; return; }
+    err.textContent = ''; btn.disabled = true; btn.textContent = 'CREATING...';
+    var taken = [], people = names.map(function (n) { var id = Core.personId(n, taken); taken.push(id); return { id: id, name: n, phone: '', color: '', gone: false }; });
+    var code = Core.randomCode(14), base = SHARED_DB + '/families/' + code;
+    try {
+      var r = await fetch(base + '/meta.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: key, createdAt: Date.now() }) });
+      if (r.status === 401 || r.status === 403) throw new Error('That creation key was not accepted. Check it with whoever shared the app.');
+      if (!r.ok) throw new Error('Could not create the family (error ' + r.status + '). Check your internet and try again.');
+      try { await fetch(base + '/meta/key.json', { method: 'DELETE' }); } catch (e) { /* the key is only needed once */ }
+      cfg = { me: people[0].id, dbUrl: SHARED_DB, code: code, rosterAt: Date.now(), archiveDays: 1, wa: { phoneId: '', token: '', template: 'mission_assigned', lang: 'en' }, people: people };
+      saveCfg();
+      $('#welcome').classList.add('hidden');
+      startMain();
+      try { await pushRoster(); } catch (e) { /* retried when the family is saved */ }
+      openFamily(); toast('Family created! Tap INVITE to send the join link to the others.', 'ok', 7000);
+    } catch (e) { err.textContent = e.message; }
+    btn.disabled = false; btn.textContent = 'CREATE MY FAMILY';
+  });
+
+  var wcPending = null;
+  async function wcContinue() {
+    var err = $('#wcErr'); err.textContent = '';
+    var txt = $('#wcInv').value;
+    if (txt.indexOf('MB2:') !== -1 && txt.indexOf('MB3:') === -1) {   // a full setup code from an older family: use the classic setup screen
+      $('#fCode').value = txt; $('#welcome').classList.add('hidden'); $('#setup').classList.remove('hidden'); fillSetup(); $('#applyCode').click(); return;
+    }
+    var d;
+    try { d = Core.decodeInvite(txt); } catch (e) { err.textContent = e.message; return; }
+    var btn = $('#wcGo'); btn.disabled = true; btn.textContent = 'CHECKING...';
+    try {
+      var res = await fetch(d.dbUrl.replace(/\/+$/, '') + '/families/' + encodeURIComponent(d.code) + '/roster.json');
+      if (!res.ok) throw new Error('Could not reach the family (error ' + res.status + ').');
+      var r = await res.json();
+      var ppl = r && Array.isArray(r.people) ? cloneP(r.people).filter(function (p) { return p.id && p.name && !p.gone; }) : [];
+      if (!ppl.length) throw new Error('No family was found for that invite. Ask for a fresh one.');
+      wcPending = { dbUrl: d.dbUrl, code: d.code, people: cloneP(r.people).filter(function (p) { return p.id && p.name; }), rosterAt: Number(r.at) || 0 };
+      var seg = $('#wcSeg'); seg.innerHTML = '';
+      ppl.forEach(function (p) {
+        var b = el('button', '', p.name.toUpperCase()); b.type = 'button';
+        b.addEventListener('click', function () {
+          cfg = { me: p.id, dbUrl: wcPending.dbUrl, code: wcPending.code, rosterAt: wcPending.rosterAt, archiveDays: 1, wa: { phoneId: '', token: '', template: 'mission_assigned', lang: 'en' }, people: wcPending.people };
+          saveCfg(); $('#welcome').classList.add('hidden'); startMain();
+        });
+        seg.appendChild(b);
+      });
+      $('#wcWho').classList.remove('hidden');
+    } catch (e) { err.textContent = e.message; }
+    btn.disabled = false; btn.textContent = 'CONTINUE';
+  }
+  $('#wcGo').addEventListener('click', wcContinue);
+
+  // Invite: a message the family can paste into a phone. It carries only the family address, never WhatsApp keys or numbers.
+  $('#fmInvite').addEventListener('click', async function () {
+    if (!cfg.dbUrl || !cfg.code) { $('#fmErr').textContent = 'Finish the setup first.'; return; }
+    var text = 'Join our family on SASANEEPRA (family mission board).\n\n1. iPhone: open ' + WEB_LINK + ' in Safari, tap Share, then Add to Home Screen.\n   Android: install the app from ' + APK_LINK + '\n2. Tap JOIN WITH AN INVITE and paste this whole message.\n\n' + Core.encodeInvite(cfg.dbUrl, cfg.code) + '\n\n(Keep this private: anyone with it can see our missions.)';
+    try { if (navigator.share) { await navigator.share({ text: text }); return; } } catch (e) { /* cancelled: fall through to copy */ }
+    try { await navigator.clipboard.writeText(text); toast('Invite copied. Paste it into WhatsApp.', 'ok'); }
+    catch (e) { $('#fmErr').textContent = 'Could not copy the invite on this phone.'; }
+  });
+
   // ---------- boot ----------
   if (cfg.me && !Core.validateConfig(cfg)) startMain();
+  else if (!cfg.code && !cfg.dbUrl) showWelcome();
   else fillSetup();
+  (function () {   // an invite link opened in a browser: #join=MB3:...
+    var m = /[#&]join=([^&]+)/.exec(location.hash || '');
+    if (m && !started) { showWelcome(); wcShow('wcJoinBox'); $('#wcInv').value = decodeURIComponent(m[1]); }
+  })();
 })();
