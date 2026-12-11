@@ -126,7 +126,7 @@
     var err = Core.validateConfig(c);
     if (err) { $('#setupErr').textContent = err; return; }
     var code = Core.encodeSetup(c);
-    var text = 'SASANEEPRA setup code (family only, keep private):\n' + code;
+    var text = 'FamNeedMe setup code (family only, keep private):\n' + code;
     try { if (navigator.share) { await navigator.share({ text: text }); return; } } catch (e) { /* cancelled: fall through to copy */ }
     try { await navigator.clipboard.writeText(code); toast('Setup code copied. Paste it into WhatsApp.', 'ok'); }
     catch (e) { $('#fCode').value = code; $('#setupErr').textContent = 'Copy the code from the box above.'; }
@@ -1211,7 +1211,7 @@
   // Invite: a message the family can paste into a phone. It carries only the family address, never WhatsApp keys or numbers.
   $('#fmInvite').addEventListener('click', async function () {
     if (!cfg.dbUrl || !cfg.code) { $('#fmErr').textContent = 'Finish the setup first.'; return; }
-    var text = 'Join our family on SASANEEPRA (family mission board).\n\n1. iPhone: open ' + WEB_LINK + ' in Safari, tap Share, then Add to Home Screen.\n   Android: install the app from ' + APK_LINK + '\n2. Tap JOIN WITH AN INVITE and paste this whole message.\n\n' + Core.encodeInvite(cfg.dbUrl, cfg.code) + '\n\n(Keep this private: anyone with it can see our missions.)';
+    var text = 'Join our family on FamNeedMe (family mission board).\n\n1. iPhone: open ' + WEB_LINK + ' in Safari, tap Share, then Add to Home Screen.\n   Android: install the app from ' + APK_LINK + '\n2. Tap JOIN WITH AN INVITE and paste this whole message.\n\n' + Core.encodeInvite(cfg.dbUrl, cfg.code) + '\n\n(Keep this private: anyone with it can see our missions.)';
     try { if (navigator.share) { await navigator.share({ text: text }); return; } } catch (e) { /* cancelled: fall through to copy */ }
     try { await navigator.clipboard.writeText(text); toast('Invite copied. Paste it into WhatsApp.', 'ok'); }
     catch (e) { $('#fmErr').textContent = 'Could not copy the invite on this phone.'; }

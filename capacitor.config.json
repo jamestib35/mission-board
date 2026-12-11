@@ -1,6 +1,6 @@
 {
   "appId": "com.family.missionboard",
-  "appName": "SASANEEPRA",
+  "appName": "FamNeedMe",
   "webDir": "www",
   "server": { "androidScheme": "https" },
   "plugins": { "CapacitorHttp": { "enabled": true } },
