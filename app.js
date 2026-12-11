@@ -1297,13 +1297,13 @@
       if (seen[names[k].toLowerCase()]) { err.textContent = names[k] + ' appears twice. Give each person a different name.'; return; }
       seen[names[k].toLowerCase()] = 1;
     }
-    if (!key) { err.textContent = 'Type the creation key.'; return; }
+    if (!key) { err.textContent = 'Type the creation key. No key? Email jamestib35@gmail.com to ask for one.'; return; }
     err.textContent = ''; btn.disabled = true; btn.textContent = 'CREATING...';
     var taken = [], people = names.map(function (n, i) { var id = Core.personId(n, taken); taken.push(id); return { id: id, name: n, phone: '', color: '', gone: false, admin: i === 0 }; });
     var code = Core.randomCode(14), base = SHARED_DB + '/families/' + code;
     try {
       var r = await fetch(base + '/meta.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: key, createdAt: Date.now() }) });
-      if (r.status === 401 || r.status === 403) throw new Error('That creation key was not accepted. Check it with whoever shared the app.');
+      if (r.status === 401 || r.status === 403) throw new Error('That creation key was not accepted. Check it, or email jamestib35@gmail.com to ask for a key.');
       if (!r.ok) throw new Error('Could not create the family (error ' + r.status + '). Check your internet and try again.');
       try { await fetch(base + '/meta/key.json', { method: 'DELETE' }); } catch (e) { /* the key is only needed once */ }
       cfg = { me: people[0].id, dbUrl: SHARED_DB, code: code, rosterAt: Date.now(), archiveDays: 1, terms: TERMS_V, map: { at: 0, areas: [], places: [], auto: true }, wa: { phoneId: '', token: '', template: 'mission_assigned', lang: 'en' }, people: people };
