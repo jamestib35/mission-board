@@ -1497,6 +1497,7 @@
   });
   $('#stGuide').addEventListener('click', function () { showGuide(); });
   $('#stTerms').addEventListener('click', function () { showTerms(false); });
+  $('#stPolicy').addEventListener('click', function () { window.open(WEB_LINK + 'privacy.html', (window.MB_BUILD && window.MB_BUILD.web) ? '_blank' : '_system'); });
 
   // ---------- terms of use ----------
   var TERMS_V = '1', termsThen = null;
