@@ -109,7 +109,15 @@
   function showSetup() {
     $('#main').classList.add('hidden'); $('#setup').classList.remove('hidden');
     stopPolling(); fillSetup(); $('#setupErr').textContent = ''; refreshBackups(); syncAdminUI();
+    $('#stBack').classList.toggle('hidden', !started);
   }
+  // leave the settings screen without saving and return to the map
+  function leaveSetup() {
+    $('#setup').classList.add('hidden'); $('#main').classList.remove('hidden');
+    if (map) setTimeout(function () { map.invalidateSize(); }, 50);
+    startPolling(); poll();
+  }
+  $('#stBack').addEventListener('click', leaveSetup);
 
   $('#genFam').addEventListener('click', function () { $('#fFam').value = Core.randomCode(14); });
   $('#applyCode').addEventListener('click', function () {
@@ -1253,12 +1261,14 @@
   var SHARED_DB = 'https://family-mission-board-315e9-default-rtdb.firebaseio.com';
   var APK_LINK = 'https://github.com/jamestib35/mission-board/releases/latest';
   var WEB_LINK = 'https://jamestib35.github.io/mission-board/';
+  var advFromWelcome = false;   // the advanced setup screen was opened from the welcome screen
   var IS_PLAY = !!(window.MB_BUILD && window.MB_BUILD.play);   // the Google Play version: updates come from Play, not GitHub
   function wcShow(id) {
     ['wcHome', 'wcCreate', 'wcJoinBox'].forEach(function (x) { $('#' + x).classList.toggle('hidden', x !== id); });
     $('#wcErr').textContent = '';
   }
   function showWelcome() {
+    advFromWelcome = false;
     $('#setup').classList.add('hidden'); $('#main').classList.add('hidden'); $('#welcome').classList.remove('hidden');
     wcShow('wcHome');
   }
@@ -1274,7 +1284,7 @@
     wcOtherInput().focus();
   });
   $('#wcJoin').addEventListener('click', function () { wcShow('wcJoinBox'); $('#wcWho').classList.add('hidden'); });
-  $('#wcAdv').addEventListener('click', function () { $('#welcome').classList.add('hidden'); $('#setup').classList.remove('hidden'); fillSetup(); });
+  $('#wcAdv').addEventListener('click', function () { advFromWelcome = true; $('#welcome').classList.add('hidden'); $('#setup').classList.remove('hidden'); fillSetup(); });
   document.querySelectorAll('.wcBack').forEach(function (b) { b.addEventListener('click', function () { wcShow('wcHome'); }); });
 
   $('#wcMake').addEventListener('click', async function () {
@@ -1632,6 +1642,55 @@
     if (document.hidden) { hiddenAt = Date.now(); return; }
     if (pinSet() && hiddenAt && Date.now() - hiddenAt > 60000 && !locked && started) showLock();
   });
+
+  // ---------- Back button / swipe-back: go back one screen instead of closing the app ----------
+  // Every open screen or sheet counts as a "layer". Opening one adds a browser-history step; the phone's Back button
+  // (or the iPhone swipe) then closes the top layer. Only when nothing is open does Back leave the app.
+  (function () {
+    function shown(id) { return !$(id).classList.contains('hidden'); }
+    var layers = [
+      { on: function () { return shown('#list'); }, close: function () { closeList(); } },
+      { on: function () { return shown('#mcard'); }, close: function () { closeSheet(); } },
+      { on: function () { return shown('#results'); }, close: function () { hideResults(); } },
+      { on: function () { return shown('#picker'); }, close: function () { $('#picker').classList.add('hidden'); } },
+      { on: function () { return shown('#compose'); }, close: function () { closeCompose(); } },
+      { on: function () { return shown('#family'); }, close: function () { closeFamily(); } },
+      { on: function () { return shown('#maps'); }, close: function () { $('#maps').classList.add('hidden'); } },
+      { on: function () { return shown('#terms') && shown('#tmX'); }, close: function () { $('#terms').classList.add('hidden'); } },
+      { on: function () { return shown('#guide'); }, close: function () { $('#guide').classList.add('hidden'); } },
+      { on: function () { return shown('#welcome') && !shown('#wcHome'); }, close: function () { wcShow('wcHome'); } },
+      { on: function () { return shown('#setup') && started; }, close: function () { leaveSetup(); } },
+      { on: function () { return shown('#setup') && !started && advFromWelcome; }, close: function () { showWelcome(); } }
+    ];
+    var stack = [], depth = 0, skip = 0, skipTimer = null;
+    function sync() {
+      if (skip > 0) return;   // wait for the history step we are undoing
+      var now = layers.filter(function (l) { return l.on(); });
+      stack = stack.filter(function (l) { return now.indexOf(l) >= 0; });
+      now.forEach(function (l) { if (stack.indexOf(l) < 0) stack.push(l); });
+      try {
+        while (depth < stack.length) { history.pushState({ mb: ++depth }, ''); }
+        if (depth > stack.length) {
+          var k = depth - stack.length; depth = stack.length; skip = 1;
+          history.go(-k);
+          clearTimeout(skipTimer); skipTimer = setTimeout(function () { skip = 0; sync(); }, 700);
+        }
+      } catch (e) { /* ignore */ }
+    }
+    window.addEventListener('popstate', function () {
+      if (skip > 0) { skip = 0; clearTimeout(skipTimer); sync(); return; }
+      if (typeof locked !== 'undefined' && locked) { try { history.pushState({ mb: depth }, ''); } catch (e) { /* ignore */ } return; }
+      if (depth > 0) depth--;
+      var top = stack.pop();
+      if (top) top.close();
+      sync();
+    });
+    var obs = new MutationObserver(sync);
+    ['#list', '#mcard', '#results', '#picker', '#compose', '#family', '#maps', '#terms', '#tmX', '#guide', '#welcome', '#wcHome', '#setup'].forEach(function (id) {
+      obs.observe($(id), { attributes: true, attributeFilter: ['class'] });
+    });
+    sync();
+  })();
 
   // ---------- boot ----------
   function boot2() {
