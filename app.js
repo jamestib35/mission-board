@@ -12,26 +12,29 @@
   var listMode = 'list';       // 'list' | 'wallet'
   var archiveOpen = false;     // the missions list is showing the archive
   var api = null, map = null, tempMarker = null, meMarker = null, pollTimer = null, toastTimer = null;
-  var rosterTick = 0;
+  var rosterTick = 0, prevMsgs = null;
   function stKey(m) { return m.status + (m.claimedAt ? '+' : ''); }
-  var markers = {}, missions = [], prevStatus = null, selectedId = null, fitted = false, lastTo = '', activeCity = 'blr';
+  var markers = {}, missions = [], prevStatus = null, selectedId = null, fitted = false, lastTo = '', activeCity = '';
 
   // ---------- helpers ----------
   function loadCfg() {
-    var base = { me: '', dbUrl: '', code: '', rosterAt: 0, archiveDays: 1, wa: { phoneId: '', token: '', template: 'mission_assigned', lang: 'en' }, people: cloneP(Core.clonePeople()) };
+    var base = { me: '', dbUrl: '', code: '', rosterAt: 0, archiveDays: 1, terms: '', map: { at: 0, areas: [], places: [] }, wa: { phoneId: '', token: '', template: 'mission_assigned', lang: 'en' }, people: cloneP(Core.clonePeople()) };
     try {
       var c = JSON.parse(localStorage.getItem(LS_KEY) || 'null');
       if (c) {
         base.me = c.me || ''; base.dbUrl = c.dbUrl || ''; base.code = c.code || '';
         if (c.wa) base.wa = { phoneId: c.wa.phoneId || '', token: c.wa.token || '', template: c.wa.template || 'mission_assigned', lang: c.wa.lang || 'en' };
         base.rosterAt = Number(c.rosterAt) || 0;
+        base.terms = String(c.terms || '');
+        if (c.map) base.map = { at: Number(c.map.at) || 0, areas: Core.cleanAreas(c.map.areas), places: Core.cleanPlaces(c.map.places), auto: !!c.map.auto };
         if (c.archiveDays != null && !isNaN(Number(c.archiveDays))) base.archiveDays = Number(c.archiveDays);
         if (Array.isArray(c.people)) { var cp = cloneP(c.people).filter(function (p) { return p.id && p.name; }); if (cp.length) base.people = cp; }
       }
     } catch (e) { /* ignore */ }
     return base;
   }
-  function cloneP(list) { return (list || []).map(function (p) { return { id: p.id, name: p.name, phone: p.phone || '', color: p.color || '', gone: !!p.gone }; }); }
+  function cloneP(list) { return (list || []).map(function (p) { return { id: p.id, name: p.name, phone: p.phone || '', color: p.color || '', gone: !!p.gone, admin: !!p.admin }; }); }
+  function isAdm() { return Core.canAdmin(cfg.people, cfg.me); }
   function live() { return cfg.people.filter(function (p) { return !p.gone; }); }
   function saveCfg() { try { localStorage.setItem(LS_KEY, JSON.stringify(cfg)); } catch (e) { /* ignore */ } }
 
@@ -49,6 +52,7 @@
   }
   function nm(id) { return Core.nameOf(cfg.people, id); }
   function toast(msg, kind, ms) {
+    if (typeof locked !== 'undefined' && locked) return;
     var t = $('#toast');
     t.textContent = msg; t.className = kind || ''; t.classList.remove('hidden');
     clearTimeout(toastTimer);
@@ -98,13 +102,13 @@
       var p = Core.personById(people, i.dataset.id); if (p) p.phone = Core.normalizePhone(i.value);
     });
     return {
-      me: cfg.me, dbUrl: $('#fDb').value.trim(), code: $('#fFam').value.trim(), people: people, rosterAt: cfg.rosterAt || 0, archiveDays: Number($('#fArch').value) || 0,
+      me: cfg.me, dbUrl: $('#fDb').value.trim(), code: $('#fFam').value.trim(), people: people, rosterAt: cfg.rosterAt || 0, archiveDays: Number($('#fArch').value) || 0, terms: cfg.terms || '', map: cfg.map,
       wa: { phoneId: $('#fPid').value.trim(), token: $('#fTok').value.trim(), template: $('#fTpl').value.trim() || 'mission_assigned', lang: $('#fLang').value.trim() || 'en' }
     };
   }
   function showSetup() {
     $('#main').classList.add('hidden'); $('#setup').classList.remove('hidden');
-    stopPolling(); fillSetup(); $('#setupErr').textContent = ''; refreshBackups();
+    stopPolling(); fillSetup(); $('#setupErr').textContent = ''; refreshBackups(); syncAdminUI();
   }
 
   $('#genFam').addEventListener('click', function () { $('#fFam').value = Core.randomCode(14); });
@@ -149,12 +153,14 @@
 
   // ---------- main screen ----------
   function startMain() {
+    if (cfg.terms !== TERMS_V) { termsThen = startMain; showTerms(true); return; }
     started = true;
     $('#setup').classList.add('hidden'); $('#main').classList.remove('hidden');
     $('#roleTag').textContent = nm(cfg.me).toUpperCase();
     api = Core.makeApi(cfg);
     initMap();
     prevStatus = null; missions = []; fitted = false; view = 'mine'; lastTo = '';
+    prevMsgs = null; applyAreas();
     syncChips(); syncCities(); clearMarkers(); closeSheet(); closeList(); render();
     poll(); startPolling(); showBanner(false); checkUpdatesMaybe();
   }
@@ -192,6 +198,7 @@
       else meMarker = L.marker(ll, { icon: L.divIcon({ className: 'pinwrap', html: '<div class="me"></div>', iconSize: [16, 16], iconAnchor: [8, 8] }), interactive: false }).addTo(map);
       var nc = Core.nearestCity(ll[0], ll[1]);
       if (nc.km < 80 && !(quiet && fitted)) { activeCity = nc.key; syncCities(); }
+      if (nc.km >= 80 && cmap().auto && !cmap().areas.length) autoArea(ll[0], ll[1]);
       if (!(quiet && fitted)) map.setView(ll, Math.max(map.getZoom(), 14), { animate: false });
     }, function () { if (!quiet) toast('Could not get your location. Allow location for this app.', 'warn'); }, { enableHighAccuracy: false, timeout: 8000, maximumAge: 60000 });
   }
@@ -242,9 +249,24 @@
   }
   function clearMarkers() { Object.keys(markers).forEach(function (k) { map.removeLayer(markers[k]); }); markers = {}; }
 
-  function syncCities() { document.querySelectorAll('#cities button').forEach(function (b) { b.classList.toggle('on', b.dataset.city === activeCity); }); }
-  document.querySelectorAll('#cities button').forEach(function (b) {
-    b.addEventListener('click', function () { activeCity = b.dataset.city; syncCities(); closeSheet(); fitToMissions(); });
+  function syncCities() { document.querySelectorAll('#cities button').forEach(function (b) { b.classList.toggle('on', !!b.dataset.city && b.dataset.city === activeCity); }); }
+  function cmap() { if (!cfg.map) cfg.map = { at: 0, areas: [], places: [] }; return cfg.map; }
+  function applyAreas() {
+    Core.setAreas(cmap().areas);
+    if (!Core.CITIES[activeCity]) activeCity = Object.keys(Core.CITIES)[0];
+    buildCities();
+  }
+  function buildCities() {
+    var box = $('#cities'); box.innerHTML = '';
+    Object.keys(Core.CITIES).forEach(function (k) {
+      var b = el('button', k === activeCity ? 'on' : '', '\uD83D\uDCCD ' + Core.CITIES[k].name.toUpperCase()); b.type = 'button'; b.dataset.city = k; box.appendChild(b);
+    });
+    var mg = el('button', '', '\uFF0B'); mg.type = 'button'; mg.id = 'cityMgr'; mg.setAttribute('aria-label', 'Add a map area or save places'); box.appendChild(mg);
+  }
+  $('#cities').addEventListener('click', function (e) {
+    var b = e.target.closest('button'); if (!b) return;
+    if (b.id === 'cityMgr') { openMaps(); return; }
+    activeCity = b.dataset.city; syncCities(); closeSheet(); fitToMissions();
   });
 
   function syncChips() { document.querySelectorAll('#chips button').forEach(function (b) { b.classList.toggle('on', b.dataset.view === view); }); }
@@ -273,7 +295,10 @@
 
 
   // ---------- polling ----------
-  function startPolling() { stopPolling(); pollTimer = setInterval(function () { if (!document.hidden) poll(); }, POLL_MS); }
+  // Saves data and battery: after two quiet minutes the board is checked every ~30 seconds instead of every 8.
+  var lastTouch = Date.now(), idleTick = 0;
+  ['touchstart', 'pointerdown', 'keydown'].forEach(function (ev) { document.addEventListener(ev, function () { lastTouch = Date.now(); }, { passive: true }); });
+  function startPolling() { stopPolling(); pollTimer = setInterval(function () { if (!document.hidden && (Date.now() - lastTouch < 120000 || (idleTick++ % 4) === 0)) poll(); }, POLL_MS); }
   function stopPolling() { if (pollTimer) clearInterval(pollTimer); pollTimer = null; }
   document.addEventListener('visibilitychange', function () { if (!document.hidden && api && !$('#main').classList.contains('hidden')) poll(); });
 
@@ -282,7 +307,7 @@
     try {
       var list = await api.list();
       setSync('ok');
-      if ((rosterTick++ % 4) === 0) syncRoster();
+      if ((rosterTick++ % 4) === 0) { syncRoster(); syncMap(); }
       var fresh = [], updates = [];
       if (prevStatus !== null) {
         list.forEach(function (m) {
@@ -291,6 +316,14 @@
         });
       }
       var snap = {}; list.forEach(function (m) { snap[m.id] = stKey(m); }); prevStatus = snap;
+      var notes = [], snapN = {};
+      list.forEach(function (m) {
+        var c = Core.chatOf(m); snapN[m.id] = c.length;
+        if (prevMsgs && prevMsgs[m.id] != null && c.length > prevMsgs[m.id] && (m.by === cfg.me || m.to === cfg.me)) {
+          var last = c[c.length - 1]; if (last.by !== cfg.me) notes.push({ m: m, last: last });
+        }
+      });
+      prevMsgs = snapN;
       missions = list;
       render();
       autoBackup();
@@ -299,6 +332,10 @@
         vibrate([200, 100, 200]);
         var f = fresh[0];
         toast('NEW MISSION from ' + nm(f.by) + ': ' + f.title + (Core.hasReward(f) ? '  \uD83C\uDFC6 ' + Core.rewardText(f) : '') + (fresh.length > 1 ? ' (+' + (fresh.length - 1) + ' more)' : ''), 'warn', 7000);
+      } else if (!updates.length && notes.length) {
+        vibrate(120);
+        var n0 = notes[0];
+        toast(nm(n0.last.by) + ' on "' + n0.m.title + '": ' + n0.last.t + (notes.length > 1 ? ' (+' + (notes.length - 1) + ' more)' : ''), 'warn', 7000);
       } else if (updates.length) {
         var u = updates[0];
         vibrate(120);
@@ -421,6 +458,7 @@
     if (m.place) meta.appendChild(chip('\uD83D\uDCCD ' + m.place));
     var dist = distText(m); if (dist) meta.appendChild(chip('\uD83E\uDDED ' + dist + ' away'));
     meta.appendChild(chip('\u23F0 ' + Core.formatDue(m.due)));
+    if (m.priv) meta.appendChild(chip('\uD83D\uDD12 Private'));
     if (m.to !== cfg.me) meta.appendChild(chip('\u27A1 for ' + nm(m.to)));
     box.appendChild(meta);
 
@@ -439,6 +477,7 @@
       else if (m.by === cfg.me) hint = m.claimedAt ? nm(m.to) + ' says it is done. Confirm it, or tap NOT YET.' : cm === 'sender' ? 'Only you can mark this one complete.' : cm === 'confirm' ? 'When ' + nm(m.to) + ' says it is done, you confirm.' : '';
       if (hint) box.appendChild(el('div', 'meta', hint));
     }
+    if (m.by !== m.to && (m.by === cfg.me || m.to === cfg.me)) box.appendChild(chatBox(m));
     var act = el('div', 'mc-actions'), more = el('div', 'mc-more' + (moreOpen ? '' : ' hidden'));
     function btn(label, cls, fn, into) {
       var b = el('button', cls, label); b.type = 'button';
@@ -470,6 +509,44 @@
     box.appendChild(act);
     if (hasMore) box.appendChild(more);
     if (keepScroll) box.scrollTop = top;
+  }
+
+
+  // ---------- notes between sender and receiver of a mission ----------
+  var chatDraft = '', chatFor = '';
+  function ago(ts) {
+    var d = Math.max(0, Date.now() - ts), m = Math.round(d / 60000);
+    if (m < 1) return 'now'; if (m < 60) return m + 'm'; if (m < 1440) return Math.round(m / 60) + 'h';
+    return new Date(ts).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' });
+  }
+  function chatBox(m) {
+    var wrap = el('div', 'chat'), msgs = Core.chatOf(m);
+    wrap.appendChild(el('h4', null, 'NOTES BETWEEN ' + nm(m.by).toUpperCase() + ' AND ' + nm(m.to).toUpperCase()));
+    if (msgs.length > 6) wrap.appendChild(el('div', 'meta', 'Showing the latest 6 of ' + msgs.length + ' notes.'));
+    msgs.slice(-6).forEach(function (x) {
+      var r = el('div', 'msg'), b = el('b', null, x.by === cfg.me ? 'You' : nm(x.by)); b.style.color = pcolor(x.by);
+      r.appendChild(b); r.appendChild(document.createTextNode(x.t)); r.appendChild(el('i', null, ago(x.at)));
+      wrap.appendChild(r);
+    });
+    var row = el('div', 'cin'), inp = document.createElement('input'), go = el('button', null, 'SEND'); go.type = 'button';
+    inp.maxLength = 300; inp.placeholder = 'Write a note...'; inp.autocomplete = 'off'; inp.setAttribute('autocapitalize', 'sentences');
+    if (chatFor === m.id) inp.value = chatDraft;
+    inp.addEventListener('input', function () { chatFor = m.id; chatDraft = inp.value; });
+    async function send() {
+      var msg = Core.cleanMsg(cfg.me, inp.value); if (!msg) return;
+      go.disabled = true;
+      try {
+        var key = await api.addMsg(m.id, msg);
+        m.msgs = m.msgs || {}; m.msgs[key || ('t' + msg.at)] = msg;
+        if (prevMsgs) prevMsgs[m.id] = Core.chatOf(m).length;
+        chatDraft = ''; chatFor = ''; render();
+        toast('Note sent to ' + nm(m.by === cfg.me ? m.to : m.by), 'ok', 2500);
+      } catch (e) { toast('Could not send the note: ' + e.message, 'err', 6000); go.disabled = false; }
+    }
+    go.addEventListener('click', send);
+    inp.addEventListener('keydown', function (e) { if (e.key === 'Enter') { e.preventDefault(); send(); } });
+    row.appendChild(inp); row.appendChild(go); wrap.appendChild(row);
+    return wrap;
   }
 
   async function doAction(m, action) {
@@ -580,7 +657,7 @@
     box.appendChild(el('h2', null, '\uD83C\uDFC6 Rewards'));
     box.appendChild(el('div', 'meta', 'Earned when a mission is completed. Whoever created the mission marks it paid.'));
     live().forEach(function (p) {
-      var w = Core.wallet(missions, p.id);
+      var w = Core.wallet(missions.filter(function (m) { return Core.canSee(m, cfg.me); }), p.id);
       var card = el('div', 'wcard');
       var head = el('div', 'whead'); head.appendChild(el('b', null, p.name + (p.id === cfg.me ? ' (you)' : ''))); head.appendChild(el('span', 'meta', w.done + (w.done === 1 ? ' mission done' : ' missions done')));
       card.appendChild(head);
@@ -745,7 +822,7 @@
     ['#cTitle', '#cNotes', '#cPlace', '#cDue', '#cAmt', '#cNote'].forEach(function (s) { $(s).value = ''; });
     $('#cMode').value = 'confirm';
     $('#cErr').textContent = ''; $('#cLocName').textContent = 'No place chosen yet'; $('#cLocSub').textContent = 'Search for it, use your location, or pick it on the map.';
-    $('#cLocMini').classList.add('hidden');
+    $('#cLocMini').classList.add('hidden'); $('#cSavePl').classList.add('hidden'); $('#cPriv').checked = false; drawSaved();
     var s = $('#cSend'); s.disabled = false; s.textContent = 'SEND MISSION';
     drawWho(); drawKinds(); drawHearts();
     closeSheet(); hideResults();
@@ -778,6 +855,7 @@
     var pl = $('#cPlace');
     if (title && (!pl.value.trim() || placeAuto)) { pl.value = title; placeAuto = true; }
     $('#cErr').textContent = '';
+    $('#cSavePl').classList.remove('hidden');
     showMini();
   }
 
@@ -810,7 +888,7 @@
     var btn = $('#cSend'); btn.disabled = true; btn.textContent = 'SENDING...';
     var m = Core.makeMission({
       title: title, place: $('#cPlace').value, due: $('#cDue').value, notes: $('#cNotes').value,
-      rewardAmt: $('#cAmt').value, rewardNote: $('#cNote').value,
+      rewardAmt: $('#cAmt').value, rewardNote: $('#cNote').value, priv: $('#cPriv').checked,
       stars: cmp.stars, lat: cmp.lat, lng: cmp.lng, by: cfg.me, to: cmp.to, completion: $('#cMode').value
     });
     m.type = cmp.type;
@@ -830,7 +908,22 @@
 
   // ---------- map picker (full screen, crosshair pin in the middle) ----------
   var pk = null, pkTimer = null, pkSeq = 0, pkLabel = null;
-  function openPicker(focusSearch) {
+  var pkMode = 'mission', pkNmAuto = false;
+  function drawPkAreas() {
+    var box = $('#pkAreas'); box.innerHTML = '';
+    Object.keys(Core.CITIES).forEach(function (k) {
+      var c = Core.CITIES[k], b = el('button', '', '\uD83D\uDCCD ' + c.name); b.type = 'button';
+      b.addEventListener('click', function () { pk.setView([c.lat, c.lng], pkMode === 'area' ? Math.min(c.zoom, 13) : Math.max(c.zoom, 15), { animate: false }); });
+      box.appendChild(b);
+    });
+    if (pkMode === 'mission') cmap().places.forEach(function (pl) {
+      var b = el('button', 'pl', '\u2605 ' + pl.name); b.type = 'button';
+      b.addEventListener('click', function () { pk.setView([pl.lat, pl.lng], 17, { animate: false }); });
+      box.appendChild(b);
+    });
+  }
+  function openPicker(focusSearch, mode) {
+    pkMode = mode || 'mission';
     $('#picker').classList.remove('hidden'); $('#pkResults').classList.add('hidden');
     if (!pk) {
       pk = L.map('pkMap', { zoomControl: false, attributionControl: true });
@@ -838,11 +931,15 @@
       pk.on('moveend', onPkMove);
     }
     var s;
-    if (cmp && cmp.lat != null) s = [cmp.lat, cmp.lng, 17];
-    else if (meMarker) { var p = meMarker.getLatLng(); s = [p.lat, p.lng, 16]; }
-    else if (map) { var c = map.getCenter(); s = [c.lat, c.lng, Math.max(map.getZoom(), 14)]; }
+    if (pkMode === 'mission' && cmp && cmp.lat != null) s = [cmp.lat, cmp.lng, 17];
+    else if (meMarker) { var p = meMarker.getLatLng(); s = [p.lat, p.lng, pkMode === 'area' ? 12 : 16]; }
+    else if (map) { var c = map.getCenter(); s = [c.lat, c.lng, pkMode === 'area' ? 12 : Math.max(map.getZoom(), 14)]; }
     else s = [DEFAULT_VIEW[0], DEFAULT_VIEW[1], 14];
     $('#pkQ').value = '';
+    var nmBox = $('#pkNm'); nmBox.classList.toggle('hidden', pkMode === 'mission'); nmBox.value = ''; pkNmAuto = pkMode === 'place';
+    nmBox.placeholder = pkMode === 'area' ? 'Name this area, e.g. Chennai' : 'Name this place, e.g. Home';
+    $('#pkOk').textContent = pkMode === 'area' ? 'ADD THIS AREA' : pkMode === 'place' ? 'SAVE THIS PLACE' : 'USE THIS PLACE';
+    drawPkAreas();
     setTimeout(function () {
       pk.invalidateSize(); pk.setView([s[0], s[1]], s[2], { animate: false }); onPkMove();
       if (focusSearch) $('#pkQ').focus();
@@ -859,6 +956,7 @@
       pkLabel = r;
       $('#pkName').textContent = r && r.title ? r.title : 'Pinned spot';
       $('#pkSub').textContent = r && r.sub ? r.sub : c.lat.toFixed(5) + ', ' + c.lng.toFixed(5);
+      if (pkMode === 'place' && pkNmAuto && r && r.title) $('#pkNm').value = r.title.slice(0, 24);
     }, 600);
   }
   $('#pkBack').addEventListener('click', function () { $('#picker').classList.add('hidden'); });
@@ -877,8 +975,10 @@
       showResults(box, list, function (r) { pk.setView([r.lat, r.lon], 17, { animate: false }); });
     } catch (err) { toast('Search failed: ' + err.message, 'err', 8000); }
   });
+  $('#pkNm').addEventListener('input', function () { pkNmAuto = false; });
   $('#pkOk').addEventListener('click', function () {
     var c = pk.getCenter();
+    if (pkMode !== 'mission') { pkSaveMap(c); return; }
     setLocation(c.lat, c.lng, pkLabel && pkLabel.title, pkLabel && pkLabel.sub);
     $('#picker').classList.add('hidden');
   });
@@ -910,18 +1010,30 @@
   function initial(p) { return (p.name || '?').trim().charAt(0).toUpperCase() || '?'; }
   function drawFamily() {
     var box = $('#fmBody'); box.innerHTML = '';
+    var adm = Core.canAdmin(draft, cfg.me);
+    $('#fmAdd').classList.toggle('hidden', !adm); $('#fmInvite').classList.toggle('hidden', !adm);
+    if (!Core.hasAdmin(draft)) {
+      var cl = el('div', 'fm-card'); cl.appendChild(el('div', 'meta', 'This family has no admin yet. The admin adds or removes members, manages map areas and handles other family-wide tasks. Anyone can claim it now; after that only admins can change it.'));
+      var cb = el('button', 'ghost wide', 'BECOME THE FAMILY ADMIN'); cb.type = 'button';
+      cb.addEventListener('click', function () { var me = Core.personById(draft, cfg.me); if (me) { me.admin = true; drawFamily(); } });
+      cl.appendChild(cb); box.appendChild(cl);
+    } else if (!adm) {
+      box.appendChild(el('div', 'meta', 'Only a family admin can add or remove members. You can change your own name, number and colour.'));
+    }
     draft.forEach(function (p, i) {
       if (p.gone) return;
-      var def = PCOLORS[i % PCOLORS.length];
+      var def = PCOLORS[i % PCOLORS.length], mine = p.id === cfg.me, canEdit = adm || mine;
       var card = el('div', 'fm-card'), top = el('div', 'fm-top');
       var av = el('div', 'fm-av', initial(p)); av.style.background = p.color || def; top.appendChild(av);
-      var ni = document.createElement('input'); ni.maxLength = 20; ni.placeholder = 'Name'; ni.value = p.name; ni.autocomplete = 'off';
+      var ni = document.createElement('input'); ni.maxLength = 20; ni.placeholder = 'Name'; ni.value = p.name; ni.autocomplete = 'off'; ni.disabled = !canEdit;
       ni.addEventListener('input', function () { p.name = ni.value; av.textContent = initial(p); });
       top.appendChild(ni);
-      if (p.id === cfg.me) top.appendChild(el('span', 'fm-you', 'YOU'));
-      else {
+      if (p.admin) top.appendChild(el('span', 'fm-you adm', 'ADMIN'));
+      if (mine) top.appendChild(el('span', 'fm-you', 'YOU'));
+      else if (adm) {
         var rm = el('button', 'fm-rm', '\u2715'); rm.type = 'button'; rm.setAttribute('aria-label', 'Remove ' + (p.name || 'member'));
         rm.addEventListener('click', function () {
+          if (p.admin) { $('#fmErr').textContent = 'Take away ' + (p.name || 'their') + ' admin role first, then remove them.'; return; }
           if (!window.confirm('Remove ' + (p.name || 'this member') + ' from the family? Their old missions stay on the board.')) return;
           if (p.isNew) draft.splice(draft.indexOf(p), 1); else p.gone = true;
           drawFamily();
@@ -929,7 +1041,7 @@
         top.appendChild(rm);
       }
       card.appendChild(top);
-      var ph = document.createElement('input'); ph.type = 'tel'; ph.inputMode = 'tel'; ph.autocomplete = 'off'; ph.dataset.id = p.id;
+      var ph = document.createElement('input'); ph.type = 'tel'; ph.inputMode = 'tel'; ph.autocomplete = 'off'; ph.dataset.id = p.id; ph.disabled = !canEdit;
       ph.placeholder = 'WhatsApp number, e.g. 94009 94380'; ph.value = Core.formatPhone(p.phone);
       var hint = el('div', 'fm-hint');
       var showHint = function () {
@@ -942,13 +1054,23 @@
       ph.addEventListener('blur', function () { p.phone = Core.normalizePhone(ph.value); ph.value = Core.formatPhone(p.phone); showHint(); });
       showHint();
       card.appendChild(ph); card.appendChild(hint);
-      var sw = el('div', 'fm-sw');
-      FCOLORS.forEach(function (c) {
-        var b = el('button', (p.color || def) === c ? 'on' : ''); b.type = 'button'; b.style.background = c; b.setAttribute('aria-label', 'Colour ' + c);
-        b.addEventListener('click', function () { p.color = c; drawFamily(); });
-        sw.appendChild(b);
-      });
-      card.appendChild(sw);
+      if (canEdit) {
+        var sw = el('div', 'fm-sw');
+        FCOLORS.forEach(function (c) {
+          var b = el('button', (p.color || def) === c ? 'on' : ''); b.type = 'button'; b.style.background = c; b.setAttribute('aria-label', 'Colour ' + c);
+          b.addEventListener('click', function () { p.color = c; drawFamily(); });
+          sw.appendChild(b);
+        });
+        card.appendChild(sw);
+      }
+      if (adm && Core.hasAdmin(draft)) {
+        var ab = el('button', 'ghost wide', p.admin ? 'REMOVE ADMIN ROLE' : 'MAKE ADMIN'); ab.type = 'button';
+        ab.addEventListener('click', function () {
+          if (p.admin && draft.filter(function (x) { return x.admin && !x.gone; }).length < 2) { $('#fmErr').textContent = 'A family needs at least one admin. Make someone else admin first.'; return; }
+          p.admin = !p.admin; $('#fmErr').textContent = ''; drawFamily();
+        });
+        card.appendChild(ab);
+      }
       box.appendChild(card);
     });
   }
@@ -974,7 +1096,13 @@
   });
   $('#fmSave').addEventListener('click', async function () {
     var err = $('#fmErr'), seen = {}, i;
+    if (!Core.canAdmin(cfg.people, cfg.me)) {   // a member can only change their own card
+      var latest = cloneP(cfg.people), mine = Core.personById(latest, cfg.me), dm = Core.personById(draft, cfg.me);
+      if (mine && dm) { mine.name = dm.name; mine.phone = dm.phone; mine.color = dm.color; }
+      draft = latest;
+    }
     var act = draft.filter(function (p) { return !p.gone; });
+    if (cfg.people.some(function (p) { return p.admin && !p.gone; }) && !act.some(function (p) { return p.admin; })) { err.textContent = 'A family needs at least one admin.'; return; }
     for (i = 0; i < act.length; i++) {
       var n = act[i].name.trim();
       if (!n) { err.textContent = 'Every member needs a name.'; return; }
@@ -1014,7 +1142,7 @@
       pendingUpdate = Core.pickUpdate(releases, BUILD.code);
       lsSet(LS_CHECK, String(Date.now()));
       renderReleases(); showBanner(manual);
-      if (manual) toast(pendingUpdate ? 'Update available: v' + pendingUpdate.code : 'You are on the latest version (v' + BUILD.code + ')', pendingUpdate ? 'warn' : 'ok');
+      if (manual) toast(pendingUpdate ? 'Update available: build ' + pendingUpdate.code : 'You are on the latest version (build ' + BUILD.code + ')', pendingUpdate ? 'warn' : 'ok');
     } catch (e) { if (manual) toast(e.message, 'err', 6000); }
   }
   function checkUpdatesMaybe() {
@@ -1052,7 +1180,7 @@
 
   function renderVersion() {
     if (BUILD.web) { $('#verBox').classList.add('hidden'); return; }
-    $('#verInfo').textContent = 'Installed: v' + BUILD.code + ' (' + BUILD.name + ')' + (BUILD.repo ? '' : '  \u00B7  development build');
+    $('#verInfo').textContent = 'Installed: FamNeedMe V' + BUILD.name + ' (build ' + BUILD.code + ')' + (BUILD.repo ? '' : '  \u00B7  development build');
     renderReleases();
   }
   function renderReleases() {
@@ -1061,7 +1189,7 @@
     releases.slice(0, 10).forEach(function (r) {
       var row = el('div', 'rel' + (r.code === BUILD.code ? ' cur' : ''));
       var t = el('div', 't');
-      t.appendChild(el('b', null, 'v' + r.code + (r.rollbackOf ? '  (rollback of v' + r.rollbackOf + ')' : '')));
+      t.appendChild(el('b', null, 'Build ' + r.code + (r.rollbackOf ? '  (rollback of v' + r.rollbackOf + ')' : '')));
       var when = r.date ? new Date(r.date).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }) + '  \u00B7  ' : '';
       t.appendChild(el('span', 'meta', when + (r.notes || 'No notes')));
       row.appendChild(t);
@@ -1089,7 +1217,7 @@
       if (!keys.length) { box.appendChild(el('div', 'meta', 'No backups yet.')); return; }
       keys.slice(0, 10).forEach(function (k) {
         var row = el('div', 'rel'); var t = el('div', 't'); t.appendChild(el('b', null, labelBackup(k))); row.appendChild(t);
-        var b = el('button', 'ghostbtn', 'RESTORE'); b.type = 'button'; b.addEventListener('click', function () { restoreBackup(k); }); row.appendChild(b);
+        if (isAdm()) { var b = el('button', 'ghostbtn', 'RESTORE'); b.type = 'button'; b.addEventListener('click', function () { restoreBackup(k); }); row.appendChild(b); }
         box.appendChild(row);
       });
     } catch (e) { box.appendChild(el('div', 'meta', 'Could not load backups: ' + e.message)); }
@@ -1099,6 +1227,7 @@
     catch (e) { toast('Backup failed: ' + e.message, 'err'); }
   }
   async function restoreBackup(key) {
+    if (!isAdm()) { toast('Only a family admin can restore a backup.', 'warn'); return; }
     if (!window.confirm('Restore "' + labelBackup(key) + '"? This replaces ALL missions on every phone. A safety copy of the current board is saved first.')) return;
     try {
       var list = await api.loadBackup(key);
@@ -1159,14 +1288,14 @@
     }
     if (!key) { err.textContent = 'Type the creation key.'; return; }
     err.textContent = ''; btn.disabled = true; btn.textContent = 'CREATING...';
-    var taken = [], people = names.map(function (n) { var id = Core.personId(n, taken); taken.push(id); return { id: id, name: n, phone: '', color: '', gone: false }; });
+    var taken = [], people = names.map(function (n, i) { var id = Core.personId(n, taken); taken.push(id); return { id: id, name: n, phone: '', color: '', gone: false, admin: i === 0 }; });
     var code = Core.randomCode(14), base = SHARED_DB + '/families/' + code;
     try {
       var r = await fetch(base + '/meta.json', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ key: key, createdAt: Date.now() }) });
       if (r.status === 401 || r.status === 403) throw new Error('That creation key was not accepted. Check it with whoever shared the app.');
       if (!r.ok) throw new Error('Could not create the family (error ' + r.status + '). Check your internet and try again.');
       try { await fetch(base + '/meta/key.json', { method: 'DELETE' }); } catch (e) { /* the key is only needed once */ }
-      cfg = { me: people[0].id, dbUrl: SHARED_DB, code: code, rosterAt: Date.now(), archiveDays: 1, wa: { phoneId: '', token: '', template: 'mission_assigned', lang: 'en' }, people: people };
+      cfg = { me: people[0].id, dbUrl: SHARED_DB, code: code, rosterAt: Date.now(), archiveDays: 1, terms: TERMS_V, map: { at: 0, areas: [], places: [], auto: true }, wa: { phoneId: '', token: '', template: 'mission_assigned', lang: 'en' }, people: people };
       saveCfg();
       $('#welcome').classList.add('hidden');
       startMain();
@@ -1197,7 +1326,7 @@
       ppl.forEach(function (p) {
         var b = el('button', '', p.name.toUpperCase()); b.type = 'button';
         b.addEventListener('click', function () {
-          cfg = { me: p.id, dbUrl: wcPending.dbUrl, code: wcPending.code, rosterAt: wcPending.rosterAt, archiveDays: 1, wa: { phoneId: '', token: '', template: 'mission_assigned', lang: 'en' }, people: wcPending.people };
+          cfg = { me: p.id, dbUrl: wcPending.dbUrl, code: wcPending.code, rosterAt: wcPending.rosterAt, archiveDays: 1, terms: TERMS_V, map: { at: 0, areas: [], places: [] }, wa: { phoneId: '', token: '', template: 'mission_assigned', lang: 'en' }, people: wcPending.people };
           saveCfg(); $('#welcome').classList.add('hidden'); startMain();
         });
         seg.appendChild(b);
@@ -1217,12 +1346,307 @@
     catch (e) { $('#fmErr').textContent = 'Could not copy the invite on this phone.'; }
   });
 
+  // ---------- map areas + saved places (shared by the family) ----------
+  var autoAreaTried = false;
+  async function pushMap() { var m = cmap(); await api.saveMap({ at: m.at, areas: m.areas, places: m.places }); }
+  async function syncMap() {
+    if (!api) return;
+    try {
+      var r = await api.loadMap();
+      if (!r || !r.at || r.at <= cmap().at) return;
+      cfg.map = { at: Number(r.at), areas: Core.cleanAreas(r.areas), places: Core.cleanPlaces(r.places) }; saveCfg();
+      applyAreas(); drawSaved();
+      if (!$('#maps').classList.contains('hidden')) drawMaps();
+    } catch (e) { /* best effort */ }
+  }
+  function saveMap(okMsg) {
+    cmap().at = Date.now(); delete cmap().auto; saveCfg(); applyAreas(); drawSaved();
+    if (!$('#maps').classList.contains('hidden')) drawMaps();
+    if (!api) return Promise.resolve();
+    return pushMap().then(function () { if (okMsg) toast(okMsg, 'ok', 4000); })
+      .catch(function (e) { toast('Saved on this phone, but sharing failed: ' + e.message, 'warn', 7000); });
+  }
+  function effectiveAreas() { return Object.keys(Core.CITIES).map(function (k) { var c = Core.CITIES[k]; return { key: c.key, name: c.name, lat: c.lat, lng: c.lng, zoom: c.zoom }; }); }
+  async function autoArea(lat, lng) {
+    if (autoAreaTried) return; autoAreaTried = true;
+    var name = '';
+    try {
+      var j = await fetchJson('https://photon.komoot.io/reverse?lang=en&lat=' + lat + '&lon=' + lng, 8000);
+      var f = j.features && j.features[0], pr = (f && f.properties) || {};
+      name = pr.city || pr.county || pr.district || pr.state || '';
+    } catch (e) { /* best effort */ }
+    if (!name) name = 'Home area';
+    cmap().areas = [{ key: Core.areaKey(name, []), name: name.slice(0, 24), lat: lat, lng: lng, zoom: 12 }];
+    activeCity = cmap().areas[0].key;
+    saveMap('Added your area: ' + name + '. Tap + beside the area buttons to add more.');
+    syncCities();
+  }
+  function placesSorted() { return cmap().places.slice().sort(function (a, b) { return a.name.localeCompare(b.name); }); }
+  function drawSaved() {
+    var box = $('#cSaved'); if (!box) return; box.innerHTML = '';
+    var list = placesSorted();
+    $('#cSavedBox').classList.toggle('hidden', !list.length);
+    list.forEach(function (pl) {
+      var b = el('button', 'pl', '\u2605 ' + pl.name); b.type = 'button';
+      b.addEventListener('click', function () {
+        if (!cmp) return;
+        $('#cPlace').value = pl.name; placeAuto = true;
+        setLocation(pl.lat, pl.lng, pl.name, 'Saved family place');
+      });
+      box.appendChild(b);
+    });
+  }
+  function addPlace(name, lat, lng) {
+    name = String(name || '').trim().slice(0, 30);
+    if (!name) return 'Give the place a name first.';
+    var list = cmap().places.filter(function (x) { return x.name.toLowerCase() !== name.toLowerCase(); });
+    if (list.length >= Core.MAX_PLACES) return 'Thirty saved places is the limit. Remove one first.';
+    list.push({ id: 'p' + Date.now().toString(36) + Math.random().toString(36).slice(2, 4), name: name, lat: lat, lng: lng });
+    cmap().places = list;
+    return '';
+  }
+  function pkSaveMap(c) {
+    var name = $('#pkNm').value.trim();
+    if (!name) { toast('Give it a name first.', 'warn'); $('#pkNm').focus(); return; }
+    if (pkMode === 'area') {
+      if (!isAdm()) { toast('Only a family admin can add map areas.', 'warn'); return; }
+      var list = effectiveAreas();
+      if (list.length >= Core.MAX_AREAS) { toast('Twelve map areas is the limit. Remove one first.', 'warn'); return; }
+      list.push({ key: Core.areaKey(name, list.map(function (a) { return a.key; })), name: name.slice(0, 24), lat: c.lat, lng: c.lng, zoom: Math.max(10, Math.min(14, Math.round(pk.getZoom()))) });
+      cmap().areas = list;
+      activeCity = list[list.length - 1].key;
+      $('#picker').classList.add('hidden');
+      saveMap('Added the area ' + name + ' for everyone.'); syncCities();
+    } else {
+      var err = addPlace(name, c.lat, c.lng);
+      if (err) { toast(err, 'warn'); return; }
+      $('#picker').classList.add('hidden');
+      saveMap('Saved ' + name + ' for the whole family.');
+    }
+  }
+  $('#cSavePl').addEventListener('click', function () {
+    if (!cmp || cmp.lat == null) return;
+    var err = addPlace($('#cPlace').value, cmp.lat, cmp.lng);
+    if (err) { $('#cErr').textContent = err === 'Give the place a name first.' ? 'Type a place name above first, then save it.' : err; return; }
+    $('#cErr').textContent = '';
+    saveMap('Saved ' + $('#cPlace').value.trim() + ' for the whole family.');
+  });
+  function openMaps() {
+    closeSheet(); closeList(); hideResults(); $('#mpErr').textContent = ''; drawMaps();
+    $('#maps').classList.remove('hidden'); $('#mpBody').scrollTop = 0;
+  }
+  function drawMaps() {
+    var adm = isAdm();
+    $('#mpAddArea').classList.toggle('hidden', !adm);
+    $('#mpNote').textContent = adm ? '' : 'Only a family admin can add or remove map areas. You can still save places.';
+    var a = $('#mpAreas'); a.innerHTML = '';
+    var areas = effectiveAreas();
+    areas.forEach(function (c) {
+      var row = el('div', 'mp-row'), t = el('b', null, c.name);
+      var go = el('button', null, 'VIEW'); go.type = 'button';
+      go.addEventListener('click', function () { activeCity = c.key; syncCities(); $('#maps').classList.add('hidden'); if (map) map.setView([c.lat, c.lng], c.zoom, { animate: false }); });
+      var x = el('button', 'x', '\u2715'); x.type = 'button'; x.setAttribute('aria-label', 'Remove ' + c.name);
+      x.addEventListener('click', function () {
+        if (areas.length < 2) { $('#mpErr').textContent = 'Keep at least one map area.'; return; }
+        if (!window.confirm('Remove the map area ' + c.name + ' for everyone? Missions there stay on the board.')) return;
+        cmap().areas = areas.filter(function (z) { return z.key !== c.key; });
+        saveMap();
+      });
+      row.appendChild(t); row.appendChild(go); if (adm) row.appendChild(x); a.appendChild(row);
+    });
+    var pl = $('#mpPlaces'); pl.innerHTML = '';
+    var list = placesSorted();
+    if (!list.length) pl.appendChild(el('div', 'meta', 'No saved places yet.'));
+    list.forEach(function (p) {
+      var row = el('div', 'mp-row'), t = el('b', null, '\u2605 ' + p.name), nc = Core.nearestCity(p.lat, p.lng);
+      t.appendChild(el('small', null, 'near ' + (Core.CITIES[nc.key] ? Core.CITIES[nc.key].name : 'your map')));
+      var x = el('button', 'x', '\u2715'); x.type = 'button'; x.setAttribute('aria-label', 'Remove ' + p.name);
+      x.addEventListener('click', function () {
+        if (!window.confirm('Remove the saved place ' + p.name + ' for everyone?')) return;
+        cmap().places = cmap().places.filter(function (z) { return z.id !== p.id; });
+        saveMap();
+      });
+      row.appendChild(t); if (adm) row.appendChild(x); pl.appendChild(row);
+    });
+  }
+  $('#mpX').addEventListener('click', function () { $('#maps').classList.add('hidden'); });
+  $('#mpAddArea').addEventListener('click', function () { if (isAdm()) openPicker(true, 'area'); });
+  $('#mpAddPlace').addEventListener('click', function () { openPicker(true, 'place'); });
+
+  // ---------- privacy & data ----------
+  function forgetPhone() {
+    try { localStorage.removeItem(LS_KEY); localStorage.removeItem(LS_CHECK); localStorage.removeItem(LS_DISMISS); } catch (e) { /* ignore */ }
+    location.reload();
+  }
+  $('#stLeave').addEventListener('click', function () {
+    if (!window.confirm('Remove this family from this phone? Nothing is deleted from the cloud. You can join again later with an invite.')) return;
+    forgetPhone();
+  });
+  function syncAdminUI() { var a = isAdm(); $('#delWord').closest('label').classList.toggle('hidden', !a); $('#stWipe').classList.toggle('hidden', !a); }
+  $('#delWord').addEventListener('input', function () { $('#stWipe').disabled = $('#delWord').value.trim().toUpperCase() !== 'DELETE'; });
+  $('#stWipe').addEventListener('click', async function () {
+    if (!isAdm()) { $('#setupErr').textContent = 'Only a family admin can delete the family data.'; return; }
+    if (!cfg.dbUrl || !cfg.code) { $('#setupErr').textContent = 'Nothing to delete yet.'; return; }
+    if (!window.confirm('Delete ALL data for this family on every phone: missions, notes, places, names and backups? This cannot be undone.')) return;
+    var b = $('#stWipe'); b.disabled = true;
+    try { await (api || Core.makeApi(cfg)).wipeFamily(); }
+    catch (e) { $('#setupErr').textContent = 'Could not delete: ' + e.message; b.disabled = false; return; }
+    alert('All family data was deleted. This phone is now reset.');
+    forgetPhone();
+  });
+  $('#stGuide').addEventListener('click', function () { showGuide(); });
+  $('#stTerms').addEventListener('click', function () { showTerms(false); });
+
+  // ---------- terms of use ----------
+  var TERMS_V = '1', termsThen = null;
+  var TERMS = [
+    ['What this is', 'FamNeedMe is a private family mission board made and owned by Sathish. It is free to use. It comes with no promises that it will always work, stay free, or never lose data. Keep your own backups (Settings has a backup button).'],
+    ['Family use only', 'You may use FamNeedMe for yourself and your own family or household, for personal, non-commercial purposes. You may not use it to run a business, a paid service, or for a group that is not your family.'],
+    ['No copying or piracy', 'Do not copy, resell, rent, share around, re-upload or publish the app, its APK file, its web app, its code, its name or its artwork, on any website, app store, group or channel. Do not rebrand it, remove its name or credits, or pass off a copy or a changed version as your own. Do not take the app apart or tamper with it to get around any limit. Bring new family members in only with the INVITE button, which points them to the official download.'],
+    ['Fair use of the shared service', 'All families share one free database, so please be fair. Do not try to open another family\u2019s space, guess family codes, or use a creation key you were not given. Do not create families in bulk, run scripts or bots against the database, or store large amounts of data. Families that put the service at risk, or break these terms, can be switched off without notice.'],
+    ['Keep it kind and lawful', 'Only post missions, notes and places you are happy for your family to read. Do not use FamNeedMe to harass anyone, to plan anything unlawful, or to share another person\u2019s phone number or address without their OK. You are responsible for what you and your family post.'],
+    ['Rewards are family bookkeeping', 'Rupee amounts and treats in the app are a family agreement only. FamNeedMe never moves money. Paying a reward is between the people involved.'],
+    ['Other services', 'The app relies on other companies: Google Firebase (storage), WhatsApp from Meta (optional alerts, using your own account and its charges), CARTO and OpenStreetMap (maps), Photon and Nominatim (place search) and GitHub (app updates). Their own terms apply, including fair-use limits on search.'],
+    ['Security and data breaches', "We use reasonable steps to protect your family's data, but no app, phone, network or online service is completely secure. You use FamNeedMe at your own risk. To the fullest extent the law allows, the owner is not responsible or liable for any unauthorised access to, or loss, leak, theft, corruption or misuse of, data, including through a leaked or shared invite or family code, a lost, shared or unlocked phone, a hacked account, or a failure or breach at Firebase, WhatsApp, GitHub or any other outside service. Do not put anything in FamNeedMe that would harm you if it became public, such as passwords, bank or card details, ID numbers or medical information. If you think your family code has leaked, delete your family data in Settings and start a new family."],
+    ['Your privacy', 'Your phone\u2019s live location is used only on your phone to centre the map and show distances. It is not uploaded. What is stored in your family\u2019s space: names, optional WhatsApp numbers, missions, notes between sender and receiver, map areas and saved places, and backups. Only phones that know your family code can read it. A mission marked Private is hidden from other family members\u2019 screens. In Settings, Privacy & data, you can remove the family from one phone, or delete all family data for everyone.'],
+    ['Changes and ending', 'These terms and the app may change; the app will ask you to accept updated terms. You can stop at any time by deleting the app. Use of the app is at your own risk, and the owner is not liable for lost data, missed errands or other losses, to the extent the law allows. These terms follow the laws of India.']
+  ];
+  function showTerms(gate) {
+    var box = $('#tmBody');
+    if (!box.children.length) {
+      box.appendChild(el('p', null, 'Version 1. Please read, tick the box and tap I AGREE to use the app.'));
+      TERMS.forEach(function (t, i) { box.appendChild(el('h3', null, (i + 1) + '. ' + t[0])); box.appendChild(el('p', null, t[1])); });
+    }
+    $('#tmOk').classList.toggle('hidden', !gate); $('#tmChkRow').classList.toggle('hidden', !gate); $('#tmX').classList.toggle('hidden', !!gate);
+    $('#tmChk').checked = false; $('#tmOk').disabled = true;
+    $('#tmNote').textContent = gate ? 'If you do not agree, please stop using the app and delete it.' : '';
+    box.scrollTop = 0; $('#terms').classList.remove('hidden');
+  }
+  $('#tmOk').addEventListener('click', function () {
+    cfg.terms = TERMS_V; saveCfg(); $('#terms').classList.add('hidden');
+    var f = termsThen; termsThen = null; if (f) f();
+  });
+  $('#tmChk').addEventListener('change', function () { $('#tmOk').disabled = !$('#tmChk').checked; });
+  $('#tmX').addEventListener('click', function () { $('#terms').classList.add('hidden'); });
+  $('#wcTerms').addEventListener('click', function (e) { e.preventDefault(); showTerms(false); });
+
+  // ---------- Start with me guide ----------
+  var gd = { os: /iPhone|iPad|iPod/.test(navigator.userAgent) ? 'ios' : 'android', i: 0 };
+  function guideSteps(os) {
+    var install = os === 'ios'
+      ? { icon: '\uD83D\uDCF1', t: 'Install on iPhone', body: [['ol', ['Open ' + WEB_LINK + ' in Safari (not Chrome).', 'Tap the Share button (the square with an arrow).', 'Scroll and tap Add to Home Screen, then Add.', 'Open FamNeedMe from the new icon on your home screen.']], ['tip', 'iPhone runs the web version. Open it once a day so it stays fresh. Alerts show inside the app.']] }
+      : { icon: '\uD83D\uDCF1', t: 'Install on Android', body: [['ol', ['Open ' + APK_LINK + ' and download the newest FamNeedMe-v....apk file.', 'Tap the downloaded file. If Android asks, allow Install unknown apps for your browser or Files app, then go back and tap Install.', 'Open FamNeedMe. Later updates come from inside the app: Settings, App version & updates.']], ['tip', 'Installing a newer version over the old one keeps your family and missions.']] };
+    return [
+      { icon: '\uD83C\uDFAF', t: 'Welcome to FamNeedMe V1.0', body: [['p', 'A shared mission board for your family. Ask someone to pick up milk or drop a parcel, pin the exact place on the map, add a treat or a rupee reward, and watch it get done.'], ['tip', 'Anyone can send a mission to anyone. Everyone sees their own board.']] },
+      install,
+      { icon: '\uD83D\uDC6A', t: 'Start or join a family', body: [['p', 'First person: tap START A NEW FAMILY, type your names and the creation key you were given. Then tap INVITE and send the message to the others on WhatsApp.'], ['p', 'Everyone else: install the app, tap JOIN WITH AN INVITE, paste the whole message, and tap your own name.'], ['tip', 'Family members can be edited later from the family button at the top.']] },
+      { icon: '\uD83D\uDCCD', t: 'Allow your location', body: [['p', 'When asked, allow location. It centres the map on you and shows how far a mission is. It stays on your phone and is never uploaded.']] },
+      { icon: '\u2709\uFE0F', t: 'Send a mission', body: [['ol', ['Tap + NEW MISSION and choose who it is for.', 'Write what needs doing.', 'Pick the place: SEARCH, I\u2019M HERE, ON MAP, or a saved place.', 'Optional: a due time, a reward, who marks it complete, and Keep it private.', 'Tap SEND MISSION.']]] },
+      { icon: '\u2705', t: 'Receive and finish', body: [['p', 'A new mission appears as a pin on your map. Tap it, then ACCEPT. Tap NAVIGATE to get directions.'], ['p', 'When done, tap I\u2019M DONE. The sender taps CONFIRM DONE, or NOT YET to send it back. Use the notes box to chat about the mission.']] },
+      { icon: '\uD83C\uDFC6', t: 'Rewards wallet', body: [['p', 'The trophy button shows what each person earned, what is still to pay and what is paid. Whoever sent the mission taps MARK REWARD PAID. The app never moves money.']] },
+      { icon: '\uD83D\uDC51', t: 'The family admin', body: [['p', 'Each family has an admin (the person who created it). The admin adds or removes members, can make other members admins, adds map areas, restores backups and can delete the family data. Everyone else can change their own name, number and colour, and still send and finish missions.']] },
+      { icon: '\uD83D\uDDFA\uFE0F', t: 'More maps and places', body: [['p', 'Tap the + beside the city buttons to add a map area (say, grandma\u2019s town) or to save places like Home and School. Everyone in the family gets them, and you can pick them when you make a mission.']] },
+      { icon: '\uD83D\uDD12', t: 'Privacy and fair use', body: [['ul', ['Tick Keep it private so only the sender and receiver see a mission.', 'Share the INVITE only with people you trust.', 'Settings, Privacy & data lets you leave a family on a phone or delete all family data.', 'Please read the Terms of use: family use only, no copying or sharing of the app.']]] },
+      { icon: '\uD83C\uDF89', t: 'You are all set', body: [['p', 'Send your first mission and enjoy! You can open this guide any time from Settings, Privacy & data.']] }
+    ];
+  }
+  function drawGuide() {
+    var st = guideSteps(gd.os), s = st[gd.i], box = $('#gdBody'); box.innerHTML = '';
+    box.appendChild(el('div', 'big', s.icon));
+    box.appendChild(el('div', 'step', 'STEP ' + (gd.i + 1) + ' OF ' + st.length));
+    box.appendChild(el('h2', null, s.t));
+    s.body.forEach(function (b) {
+      if (b[0] === 'p') box.appendChild(el('p', null, b[1]));
+      else if (b[0] === 'tip') box.appendChild(el('p', 'tip', b[1]));
+      else { var l = el(b[0]); b[1].forEach(function (x) { l.appendChild(el('li', null, x)); }); box.appendChild(l); }
+    });
+    box.scrollTop = 0;
+    var dots = $('#gdDots'); dots.innerHTML = '';
+    st.forEach(function (_, k) { dots.appendChild(el('i', k === gd.i ? 'on' : '')); });
+    $('#gdPrev').classList.toggle('hidden', gd.i === 0);
+    $('#gdNext').textContent = gd.i === st.length - 1 ? 'DONE' : 'NEXT';
+    document.querySelectorAll('#gdTabs button').forEach(function (b) { b.classList.toggle('on', b.dataset.os === gd.os); });
+  }
+  function showGuide() { gd.i = 0; drawGuide(); $('#guide').classList.remove('hidden'); }
+  $('#gdNext').addEventListener('click', function () { if (gd.i >= guideSteps(gd.os).length - 1) $('#guide').classList.add('hidden'); else { gd.i++; drawGuide(); } });
+  $('#gdPrev').addEventListener('click', function () { if (gd.i > 0) { gd.i--; drawGuide(); } });
+  $('#gdX').addEventListener('click', function () { $('#guide').classList.add('hidden'); });
+  document.querySelectorAll('#gdTabs button').forEach(function (b) { b.addEventListener('click', function () { gd.os = b.dataset.os; drawGuide(); }); });
+  $('#wcGuide').addEventListener('click', function () { showGuide(); });
+
+  // ---------- app lock (optional PIN kept on this phone) ----------
+  var LS_PIN = 'mb.pin', locked = false, lockThen = null, hiddenAt = 0;
+  function pinRec() { try { return JSON.parse(lsGet(LS_PIN) || 'null'); } catch (e) { return null; } }
+  function pinSet() { var r = pinRec(); return !!(r && r.h && r.s); }
+  function hex(buf) { return [].map.call(new Uint8Array(buf), function (b) { return ('0' + b.toString(16)).slice(-2); }).join(''); }
+  async function pinHash(pin, salt) {
+    var key = await crypto.subtle.importKey('raw', new TextEncoder().encode(pin), 'PBKDF2', false, ['deriveBits']);
+    return hex(await crypto.subtle.deriveBits({ name: 'PBKDF2', salt: new TextEncoder().encode(salt), iterations: 150000, hash: 'SHA-256' }, key, 256));
+  }
+  function lockStatus() { $('#lkStatus').textContent = pinSet() ? 'App lock is ON. The app asks for the PIN when it opens and after a minute away.' : 'App lock is OFF. Set a 4 to 6 digit PIN so nobody who borrows your phone can open your family board.'; $('#lkOff').classList.toggle('hidden', !pinSet()); }
+  function showLock() {
+    locked = true; $('#toast').classList.add('hidden');
+    $('#lkIn').value = ''; $('#lkErr').textContent = ''; $('#lock').classList.remove('hidden');
+    setTimeout(function () { try { $('#lkIn').focus(); } catch (e) { /* ignore */ } }, 100);
+  }
+  async function tryUnlock() {
+    var r = pinRec(); if (!r) { locked = false; $('#lock').classList.add('hidden'); return; }
+    var wait = (r.until || 0) - Date.now();
+    if (wait > 0) { $('#lkErr').textContent = 'Too many tries. Wait ' + Math.ceil(wait / 1000) + ' seconds.'; return; }
+    var pin = $('#lkIn').value.trim(); if (!pin) return;
+    var h = ''; try { h = await pinHash(pin, r.s); } catch (e) { $('#lkErr').textContent = 'This phone cannot check the PIN.'; return; }
+    if (h === r.h) {
+      lsSet(LS_PIN, JSON.stringify({ s: r.s, h: r.h })); locked = false; $('#lock').classList.add('hidden'); $('#lkIn').value = '';
+      var f = lockThen; lockThen = null; if (f) f();
+    } else {
+      r.fails = (r.fails || 0) + 1;
+      if (r.fails >= 5) { r.until = Date.now() + Math.min(600000, 30000 * Math.pow(2, Math.floor(r.fails / 5) - 1)); }
+      lsSet(LS_PIN, JSON.stringify(r)); $('#lkIn').value = '';
+      $('#lkErr').textContent = r.until && r.until > Date.now() ? 'Too many tries. Wait a little and try again.' : 'Wrong PIN.';
+    }
+  }
+  $('#lkGo').addEventListener('click', tryUnlock);
+  $('#lkIn').addEventListener('keydown', function (e) { if (e.key === 'Enter') tryUnlock(); });
+  $('#lkForgot').addEventListener('click', function () {
+    if (!window.confirm('Forgot the PIN? This removes the family from this phone (nothing is deleted in the cloud). You can join again with an invite.')) return;
+    try { localStorage.removeItem(LS_PIN); } catch (e) { /* ignore */ }
+    forgetPhone();
+  });
+  $('#lkSet').addEventListener('click', async function () {
+    var pin = $('#lkNew').value.trim(), err = $('#setupErr');
+    if (!/^\d{4,6}$/.test(pin)) { err.textContent = 'The PIN must be 4 to 6 digits.'; return; }
+    if (!(window.crypto && crypto.subtle)) { err.textContent = 'This phone cannot keep a PIN safely.'; return; }
+    var salt = Core.randomCode(16);
+    try { lsSet(LS_PIN, JSON.stringify({ s: salt, h: await pinHash(pin, salt) })); } catch (e) { err.textContent = 'Could not save the PIN.'; return; }
+    $('#lkNew').value = ''; err.textContent = ''; lockStatus(); toast('App lock is on.', 'ok', 3000);
+  });
+  $('#lkOff').addEventListener('click', function () {
+    if (!window.confirm('Turn the app lock off?')) return;
+    try { localStorage.removeItem(LS_PIN); } catch (e) { /* ignore */ }
+    lockStatus(); toast('App lock is off.', 'ok', 3000);
+  });
+  document.addEventListener('visibilitychange', function () {
+    if (document.hidden) { hiddenAt = Date.now(); return; }
+    if (pinSet() && hiddenAt && Date.now() - hiddenAt > 60000 && !locked && started) showLock();
+  });
+
   // ---------- boot ----------
-  if (cfg.me && !Core.validateConfig(cfg)) startMain();
-  else if (!cfg.code && !cfg.dbUrl) showWelcome();
-  else fillSetup();
-  (function () {   // an invite link opened in a browser: #join=MB3:...
+  function boot2() {
+    if (cfg.me && !Core.validateConfig(cfg)) startMain();
+    else if (!cfg.code && !cfg.dbUrl) showWelcome();
+    else fillSetup();
+  }
+  function boot() {
+    if (cfg.terms !== TERMS_V) { termsThen = boot; showTerms(true); return; }
+    if (pinSet()) { lockThen = boot2; showLock(); return; }
+    boot2();
+  }
+  lockStatus();
+  boot();
+  (function () {   // an invite link opened in a browser: #join=MB3:... (removed from the address bar once read)
     var m = /[#&]join=([^&]+)/.exec(location.hash || '');
     if (m && !started) { showWelcome(); wcShow('wcJoinBox'); $('#wcInv').value = decodeURIComponent(m[1]); }
+    if (m) { try { history.replaceState(null, '', location.pathname + location.search); } catch (e) { /* ignore */ } }
   })();
+  try { if (window.top !== window.self) document.documentElement.style.display = 'none'; } catch (e) { document.documentElement.style.display = 'none'; }
 })();

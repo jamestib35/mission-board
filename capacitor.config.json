@@ -2,7 +2,16 @@
   "appId": "com.family.missionboard",
   "appName": "FamNeedMe",
   "webDir": "www",
-  "server": { "androidScheme": "https" },
-  "plugins": { "CapacitorHttp": { "enabled": true } },
-  "android": { "allowMixedContent": false }
+  "server": {
+    "androidScheme": "https"
+  },
+  "plugins": {
+    "CapacitorHttp": {
+      "enabled": true
+    }
+  },
+  "android": {
+    "allowMixedContent": false,
+    "webContentsDebuggingEnabled": false
+  }
 }

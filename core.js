@@ -16,11 +16,53 @@
     { id: 'pranav', name: 'Pranav', phone: '' }
   ];
 
-  // Cities the map jumps between.
-  var CITIES = {
-    blr: { key: 'blr', name: 'Bengaluru', lat: 12.9716, lng: 77.5946, zoom: 12 },
-    ktm: { key: 'ktm', name: 'Kottayam', lat: 9.5916, lng: 76.5222, zoom: 13 }
-  };
+  // Map areas the city bar jumps between. The built-in two are used until a family saves its own list.
+  var DEFAULT_AREAS = [
+    { key: 'blr', name: 'Bengaluru', lat: 12.9716, lng: 77.5946, zoom: 12 },
+    { key: 'ktm', name: 'Kottayam', lat: 9.5916, lng: 76.5222, zoom: 13 }
+  ];
+  var CITIES = {};
+  var MAX_AREAS = 12, MAX_PLACES = 30;
+  function cleanAreas(list) {
+    var out = [], seen = {};
+    (Array.isArray(list) ? list : []).forEach(function (a) {
+      if (!a || out.length >= MAX_AREAS) return;
+      var lat = Number(a.lat), lng = Number(a.lng), name = String(a.name || '').trim().slice(0, 24);
+      if (!name || !isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return;
+      var key = String(a.key || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 16);
+      if (!key || seen[key]) return;
+      seen[key] = 1;
+      out.push({ key: key, name: name, lat: lat, lng: lng, zoom: Math.max(9, Math.min(17, Math.round(Number(a.zoom)) || 13)) });
+    });
+    return out;
+  }
+  function cleanPlaces(list) {
+    var out = [], seen = {};
+    (Array.isArray(list) ? list : []).forEach(function (a) {
+      if (!a || out.length >= MAX_PLACES) return;
+      var lat = Number(a.lat), lng = Number(a.lng), name = String(a.name || '').trim().slice(0, 30);
+      if (!name || !isFinite(lat) || !isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return;
+      var id = String(a.id || '').replace(/[^A-Za-z0-9_-]/g, '').slice(0, 20);
+      if (!id || seen[id]) return;
+      seen[id] = 1;
+      out.push({ id: id, name: name, lat: lat, lng: lng });
+    });
+    return out;
+  }
+  // Makes the given areas the live set (the built-in two when the list is empty). Returns the list in use.
+  function setAreas(list) {
+    var c = cleanAreas(list);
+    if (!c.length) c = cleanAreas(DEFAULT_AREAS);
+    Object.keys(CITIES).forEach(function (k) { delete CITIES[k]; });
+    c.forEach(function (a) { CITIES[a.key] = a; });
+    return c;
+  }
+  function areaKey(name, taken) {
+    var base = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 10) || 'area', k = base, n = 2;
+    while (taken.indexOf(k) !== -1) k = base + n++;
+    return k;
+  }
+  setAreas(null);
   function distKm(a, b) {
     var R = 6371, rad = Math.PI / 180;
     var dLat = (b.lat - a.lat) * rad, dLng = (b.lng - a.lng) * rad;
@@ -28,10 +70,10 @@
     return 2 * R * Math.asin(Math.sqrt(h));
   }
   function nearestCity(lat, lng) {
-    var best = null;
+    var best = { key: Object.keys(CITIES)[0], km: Infinity };
     Object.keys(CITIES).forEach(function (k) {
       var d = distKm({ lat: lat, lng: lng }, CITIES[k]);
-      if (!best || d < best.km) best = { key: k, km: d };
+      if (d < best.km) best = { key: k, km: d };
     });
     return best;
   }
@@ -47,6 +89,11 @@
   function clonePeople(list) { return (list || DEFAULT_PEOPLE).map(function (p) { return { id: p.id, name: p.name, phone: p.phone || '' }; }); }
   function personById(people, id) { for (var i = 0; i < people.length; i++) if (people[i].id === id) return people[i]; return null; }
   function nameOf(people, id) { var p = personById(people, id); return p ? p.name : 'Someone'; }
+
+  // Family admins (flag on the roster). A family with no admin yet lets everyone manage it until someone claims the role.
+  function hasAdmin(people) { return (people || []).some(function (p) { return p.admin && !p.gone; }); }
+  function isAdmin(people, id) { var p = personById(people || [], id); return !!(p && p.admin && !p.gone); }
+  function canAdmin(people, id) { return !hasAdmin(people) || isAdmin(people, id); }
 
   function digits(n) { return String(n == null ? '' : n).replace(/[^\d]/g, ''); }
   // Tidy a typed phone number into +<country code><number>. A plain 10-digit Indian mobile gets +91; 0xxxxxxxxxx and 00xx forms are handled.
@@ -107,7 +154,7 @@
   function makeMission(o) {
     var now = Date.now();
     var title = cleanParam(o.title, 100);
-    return {
+    var out = {
       id: newId(),
       title: title === '-' ? 'Untitled mission' : title,
       notes: String(o.notes || '').slice(0, 500),
@@ -123,6 +170,23 @@
       status: STATUS.NEW,
       createdAt: now, updatedAt: now
     };
+    if (o.priv) out.priv = true;
+    return out;
+  }
+
+  // A private mission is only shown to the person who sent it and the person it is for.
+  function canSee(m, me) { return !m.priv || m.by === me || m.to === me; }
+
+  // Notes between the sender and receiver of a mission, stored as push-ids under m.msgs so two phones never overwrite each other.
+  function chatOf(m) {
+    var o = (m && m.msgs) || {};
+    return Object.keys(o).map(function (k) { var x = o[k] || {}; return { id: k, by: x.by, at: Number(x.at) || 0, t: String(x.t || '') }; })
+      .filter(function (x) { return x.by && x.t; })
+      .sort(function (a, b) { return a.at - b.at || (a.id < b.id ? -1 : 1); });
+  }
+  function cleanMsg(by, text) {
+    var t = String(text == null ? '' : text).replace(/\s+/g, ' ').trim().slice(0, 300);
+    return t ? { by: by, at: Date.now(), t: t } : null;
   }
 
   // ---- incentives ----
@@ -179,7 +243,7 @@
   function filterMissions(list, view, me) {
     if (view === 'mine') return list.filter(function (m) { return m.to === me; });
     if (view === 'by') return list.filter(function (m) { return m.by === me; });
-    return list.slice();
+    return list.filter(function (m) { return canSee(m, me); });
   }
 
   var ORDER = { new: 0, accepted: 1, done: 2, cancelled: 3 };
@@ -375,6 +439,10 @@
         var d = await res.json();
         return d ? Object.keys(d).map(function (k) { return d[k]; }).filter(Boolean) : [];
       },
+      async addMsg(id, msg) { var r = await ok(await f(base + '/' + id + '/msgs.json', { method: 'POST', headers: H, body: JSON.stringify(msg) })); var d = await r.json(); return d && d.name; },
+      async loadMap() { var d = await (await ok(await f(root + '/map.json'))).json(); return d && typeof d === 'object' ? d : null; },
+      async saveMap(o) { await ok(await f(root + '/map.json', { method: 'PUT', headers: H, body: JSON.stringify(o) })); },
+      async wipeFamily() { await ok(await f(root + '.json', { method: 'DELETE' })); },
       async put(m) { await ok(await f(base + '/' + m.id + '.json', { method: 'PUT', headers: H, body: JSON.stringify(m) })); return m; },
       async patch(id, p) { await ok(await f(base + '/' + id + '.json', { method: 'PATCH', headers: H, body: JSON.stringify(p) })); return p; },
       async remove(id) { await ok(await f(base + '/' + id + '.json', { method: 'DELETE' })); },
@@ -397,7 +465,7 @@
   }
 
   return {
-    STATUS: STATUS, DEFAULT_PEOPLE: DEFAULT_PEOPLE, CITIES: CITIES, distKm: distKm, nearestCity: nearestCity, clonePeople: clonePeople, personById: personById, nameOf: nameOf,
+    STATUS: STATUS, DEFAULT_PEOPLE: DEFAULT_PEOPLE, hasAdmin: hasAdmin, isAdmin: isAdmin, canAdmin: canAdmin, CITIES: CITIES, DEFAULT_AREAS: DEFAULT_AREAS, MAX_AREAS: MAX_AREAS, MAX_PLACES: MAX_PLACES, cleanAreas: cleanAreas, cleanPlaces: cleanPlaces, setAreas: setAreas, areaKey: areaKey, canSee: canSee, chatOf: chatOf, cleanMsg: cleanMsg, distKm: distKm, nearestCity: nearestCity, clonePeople: clonePeople, personById: personById, nameOf: nameOf,
     digits: digits, normalizePhone: normalizePhone, isArchived: isArchived, phoneOk: phoneOk, formatPhone: formatPhone, cleanParam: cleanParam, starsText: starsText, formatDue: formatDue,
     makeMission: makeMission, hasReward: hasReward, rewardText: rewardText, wallet: wallet, transition: transition, can: can, filterMissions: filterMissions, sortMissions: sortMissions, counts: counts,
     encodeSetup: encodeSetup, decodeSetup: decodeSetup, encodeInvite: encodeInvite, decodeInvite: decodeInvite, personId: personId, validateConfig: validateConfig, randomCode: randomCode,

@@ -4,6 +4,8 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
 <meta name="theme-color" content="#12162b">
+<meta http-equiv="Content-Security-Policy" content="connect-src 'self' https://*.firebaseio.com https://*.firebasedatabase.app https://photon.komoot.io https://nominatim.openstreetmap.org https://api.github.com https://graph.facebook.com; object-src 'none'; base-uri 'none'; form-action 'none'; frame-src 'none'">
+<meta name="referrer" content="no-referrer">
 <title>FamNeedMe</title>
 <link rel="stylesheet" href="vendor/leaflet.css">
 <link rel="stylesheet" href="style.css">
@@ -20,6 +22,8 @@
       <button type="button" id="wcNew" class="primary">START A NEW FAMILY</button>
       <button type="button" id="wcJoin" class="ghost wide">JOIN WITH AN INVITE</button>
       <button type="button" id="wcAdv" class="ghost wide">ADVANCED SETUP</button>
+      <button type="button" id="wcGuide" class="ghost wide">&#10024; START WITH ME (HOW IT WORKS)</button>
+      <p class="fine">By continuing you accept the <a href="#" id="wcTerms">Terms of use</a>.<br>FamNeedMe V1.0</p>
     </div>
 
     <div id="wcCreate" class="hidden">
@@ -98,6 +102,28 @@
       </div>
     </details>
 
+    <details id="lockBox">
+      <summary>App lock (PIN)</summary>
+      <div id="lkStatus" class="meta"></div>
+      <label>New PIN <small>(4 to 6 digits, kept only on this phone)</small>
+        <input id="lkNew" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="e.g. 4821">
+      </label>
+      <button type="button" id="lkSet" class="ghost wide">SET PIN</button>
+      <button type="button" id="lkOff" class="ghost wide hidden">TURN APP LOCK OFF</button>
+    </details>
+
+    <details id="privBox">
+      <summary>Privacy &amp; data</summary>
+      <div class="meta">Your phone's live location stays on your phone. Names, optional WhatsApp numbers, missions, notes, map areas and saved places are stored in your family's private space, which only phones that know your family code can read. The WhatsApp token never leaves this phone.</div>
+      <button type="button" id="stGuide" class="ghost wide">START WITH ME GUIDE</button>
+      <button type="button" id="stTerms" class="ghost wide">TERMS OF USE</button>
+      <button type="button" id="stLeave" class="ghost wide">LEAVE THIS FAMILY ON THIS PHONE</button>
+      <label>Delete everything for the whole family <small>(missions, notes, places, backups, names; cannot be undone)</small>
+        <input id="delWord" placeholder="type DELETE to unlock" autocomplete="off" autocapitalize="characters" spellcheck="false">
+      </label>
+      <button type="button" id="stWipe" class="ghost danger wide" disabled>DELETE ALL FAMILY DATA</button>
+    </details>
+
     <details id="verBox">
       <summary>App version &amp; updates</summary>
       <div id="verInfo" class="meta"></div>
@@ -144,10 +170,7 @@
     <button type="button" data-view="all">ALL</button>
   </div>
 
-  <div id="cities">
-    <button type="button" data-city="blr" class="on">&#128205; BENGALURU</button>
-    <button type="button" data-city="ktm">&#128205; KOTTAYAM</button>
-  </div>
+  <div id="cities"></div>
 
   <div id="mcard" class="hidden">
     <button type="button" id="prevM" class="arrow" aria-label="Previous mission">&#8249;</button>
@@ -201,9 +224,14 @@
         <button type="button" id="cPick">&#128506; ON MAP</button>
       </div>
     </div>
+    <div id="cSavedBox" class="hidden">
+      <label>Saved places <small>(tap to use)</small></label>
+      <div class="chipbar" id="cSaved"></div>
+    </div>
     <label>Place name <small>(shown on the card)</small>
       <input id="cPlace" maxlength="120" placeholder="e.g. Koramangala post office" spellcheck="true" autocapitalize="words">
     </label>
+    <button type="button" id="cSavePl" class="ghost wide hidden">&#9733; SAVE THIS AS A FAMILY PLACE</button>
 
     <label>Due <small>(optional)</small>
       <input id="cDue" type="datetime-local">
@@ -223,6 +251,8 @@
 
     <label>Priority <small id="cHeartTxt"></small></label>
     <div class="heartpick" id="cHearts"></div>
+
+    <label class="check"><input type="checkbox" id="cPriv"> <span>&#128274; Keep it private <small>(only you and the person it is for can see it)</small></span></label>
   </div>
   <footer class="cf">
     <p id="cErr" class="err" role="alert"></p>
@@ -254,11 +284,71 @@
       <button type="submit">GO</button>
     </form>
   </header>
+  <div id="pkAreas" class="chipbar"></div>
   <div id="pkResults" class="results hidden"></div>
   <button type="button" id="pkMe" aria-label="Use my location">&#8982;</button>
   <div class="pk-f">
     <div class="pk-lbl"><b id="pkName">Move the map to choose</b><span id="pkSub"></span></div>
+    <input id="pkNm" class="hidden" maxlength="24" placeholder="Name it" autocomplete="off" autocapitalize="words">
     <button type="button" id="pkOk" class="primary">USE THIS PLACE</button>
+  </div>
+</section>
+
+<!-- ============ MAP AREAS & PLACES ============ -->
+<section id="maps" class="screen hidden">
+  <header class="ch">
+    <button type="button" id="mpX" aria-label="Close">&#10005;</button>
+    <div><h2>MAPS &amp; PLACES</h2><p>Add a city or area, and save places your family uses. Shared with everyone.</p></div>
+  </header>
+  <div id="mpBody" class="cbody">
+    <label>Map areas <small>(the buttons under the map)</small></label>
+    <div id="mpAreas"></div>
+    <button type="button" id="mpAddArea" class="ghost wide">+ ADD A MAP AREA</button>
+    <label>Saved places <small>(Home, school, the shop... pick them quickly in a new mission)</small></label>
+    <div id="mpPlaces"></div>
+    <button type="button" id="mpAddPlace" class="ghost wide">+ SAVE A PLACE</button>
+    <p id="mpNote" class="meta"></p>
+    <p id="mpErr" class="err" role="alert"></p>
+  </div>
+</section>
+
+<!-- ============ TERMS ============ -->
+<section id="terms" class="screen hidden">
+  <header class="ch">
+    <button type="button" id="tmX" aria-label="Close">&#10005;</button>
+    <div><h2>TERMS OF USE</h2><p>Plain words. Please read once.</p></div>
+  </header>
+  <div id="tmBody" class="cbody doc"></div>
+  <footer class="cf">
+    <label id="tmChkRow" class="check hidden"><input type="checkbox" id="tmChk"> <span>I have read and accept the Terms of use</span></label>
+    <p id="tmNote" class="meta"></p>
+    <button type="button" id="tmOk" class="primary" disabled>I AGREE</button>
+  </footer>
+</section>
+
+<!-- ============ START WITH ME GUIDE ============ -->
+<section id="guide" class="screen hidden">
+  <header class="ch">
+    <button type="button" id="gdX" aria-label="Close">&#10005;</button>
+    <div><h2>START WITH ME</h2><p>A two-minute tour. Tap NEXT.</p></div>
+  </header>
+  <div class="seg gd-tabs" id="gdTabs"><button type="button" data-os="android" class="on">ANDROID</button><button type="button" data-os="ios">IPHONE</button></div>
+  <div id="gdBody" class="cbody doc"></div>
+  <footer class="cf">
+    <div id="gdDots" class="gdots"></div>
+    <div class="fm-row"><button type="button" id="gdPrev" class="ghost">BACK</button><button type="button" id="gdNext" class="primary">NEXT</button></div>
+  </footer>
+</section>
+
+<!-- ============ APP LOCK ============ -->
+<section id="lock" class="screen hidden">
+  <div class="card">
+    <h1>Fam<span>Need</span>Me</h1>
+    <p class="sub">Enter your PIN to open the family board.</p>
+    <input id="lkIn" type="password" inputmode="numeric" maxlength="6" autocomplete="off" placeholder="PIN">
+    <button type="button" id="lkGo" class="primary">UNLOCK</button>
+    <p id="lkErr" class="err" role="alert"></p>
+    <button type="button" id="lkForgot" class="ghost wide">FORGOT PIN</button>
   </div>
 </section>
 
