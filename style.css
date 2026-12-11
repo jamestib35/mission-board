@@ -14,7 +14,7 @@ html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text);
 .screen { position: fixed; inset: 0; }
 
 /* ---------- setup ---------- */
-#setup { overflow-y: auto; padding: calc(var(--top) + 18px) 16px calc(var(--bot) + 24px);
+#welcome, #setup { overflow-y: auto; padding: calc(var(--top) + 18px) 16px calc(var(--bot) + 24px);
   background: radial-gradient(900px 500px at 85% -10%, rgba(255, 46, 136, .35), transparent 60%), radial-gradient(700px 500px at -10% 110%, rgba(25, 227, 255, .25), transparent 60%), var(--bg); }
 .card { max-width: 460px; margin: 0 auto; }
 h1 { font: 700 54px/.95 var(--head); letter-spacing: 1px; margin: 8px 0 6px; text-transform: uppercase; }
@@ -304,3 +304,8 @@ button.fm-rm { flex: 0 0 34px; width: 34px; height: 34px; padding: 0; border-rad
 /* ---------- archive ---------- */
 select { width: 100%; margin-top: 5px; padding: 11px 12px; color: var(--text); background: rgba(255, 255, 255, .06); border: 1px solid var(--line); border-radius: 8px; font: 15px system-ui, sans-serif; letter-spacing: 0; text-transform: none; }
 select option { color: #111; }
+button.ghost.wide { width: 100%; }
+#wcOthers input { margin-top: 8px; }
+#wcOthers input:first-child { margin-top: 5px; }
+#wcSeg { flex-wrap: wrap; }
+#wcSeg button { flex: 1 0 45%; }

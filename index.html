@@ -10,6 +10,47 @@
 </head>
 <body>
 
+<!-- ============ WELCOME (first run) ============ -->
+<section id="welcome" class="screen hidden">
+  <div class="card">
+    <h1>SA<span>SA</span>NEE<span>PRA</span></h1>
+    <p class="sub">The family mission board. Send missions, pick the place, earn rewards.</p>
+
+    <div id="wcHome">
+      <button type="button" id="wcNew" class="primary">START A NEW FAMILY</button>
+      <button type="button" id="wcJoin" class="ghost wide">JOIN WITH AN INVITE</button>
+      <button type="button" id="wcAdv" class="ghost wide">ADVANCED SETUP</button>
+    </div>
+
+    <div id="wcCreate" class="hidden">
+      <label>Your name
+        <input id="wcMe" maxlength="20" autocomplete="off" autocapitalize="words" spellcheck="false">
+      </label>
+      <label>Others in your family <small>(you can add more later)</small></label>
+      <div id="wcOthers"></div>
+      <button type="button" id="wcAddOther" class="ghost wide">+ ADD ANOTHER</button>
+      <label>Creation key <small>(ask whoever shared this app with you)</small>
+        <input id="wcKey" autocomplete="off" autocapitalize="none" spellcheck="false">
+      </label>
+      <button type="button" id="wcMake" class="primary">CREATE MY FAMILY</button>
+      <button type="button" class="ghost wide wcBack">BACK</button>
+    </div>
+
+    <div id="wcJoinBox" class="hidden">
+      <label>Invite <small>(paste the message you were sent)</small>
+        <textarea id="wcInv" rows="3" placeholder="MB3:..." autocomplete="off" spellcheck="false"></textarea>
+      </label>
+      <button type="button" id="wcGo" class="primary">CONTINUE</button>
+      <div id="wcWho" class="hidden">
+        <label>Who are you?</label>
+        <div class="seg" id="wcSeg"></div>
+      </div>
+      <button type="button" class="ghost wide wcBack">BACK</button>
+    </div>
+    <p id="wcErr" class="err" role="alert"></p>
+  </div>
+</section>
+
 <!-- ============ SETUP ============ -->
 <section id="setup" class="screen">
   <div class="card">
@@ -198,7 +239,7 @@
   <div id="fmBody" class="cbody"></div>
   <footer class="cf">
     <p id="fmErr" class="err" role="alert"></p>
-    <div class="fm-row"><button type="button" id="fmAdd" class="ghost">+ ADD</button><button type="button" id="fmSave" class="primary">SAVE FAMILY</button></div>
+    <div class="fm-row"><button type="button" id="fmAdd" class="ghost">+ ADD</button><button type="button" id="fmInvite" class="ghost">INVITE</button><button type="button" id="fmSave" class="primary">SAVE FAMILY</button></div>
   </footer>
 </section>
 
