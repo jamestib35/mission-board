@@ -324,6 +324,7 @@ open('android/app/src/main/res/xml/file_paths.xml', 'w', encoding='utf-8').write
 shutil.rmtree('web', ignore_errors=True)
 shutil.copytree('www', 'web')
 shutil.copy('privacy.html', 'web/privacy.html')   # the public privacy policy page (needed for Google Play)
+shutil.copy('child-safety.html', 'web/child-safety.html')   # the public child safety standards page (needed for Google Play)
 ver_js = open('web/version.js', encoding='utf-8').read().rstrip()
 # the web page is always the latest version, so it has no in-app updater
 open('web/version.js', 'w', encoding='utf-8').write(ver_js + '\nwindow.MB_BUILD.web = true;\n')

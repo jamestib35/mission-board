@@ -1507,6 +1507,7 @@
   });
   $('#stGuide').addEventListener('click', function () { showGuide(); });
   $('#stTerms').addEventListener('click', function () { showTerms(false); });
+  $('#stReport').addEventListener('click', function () { window.location.href = 'mailto:jamestib35@gmail.com?subject=' + encodeURIComponent('FamNeedMe safety concern') + '&body=' + encodeURIComponent('Please describe your concern (do not attach or send any harmful content):\n\n'); });
   $('#stPolicy').addEventListener('click', function () { window.open(WEB_LINK + 'privacy.html', (window.MB_BUILD && window.MB_BUILD.web) ? '_blank' : '_system'); });
 
   // ---------- terms of use ----------
