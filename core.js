@@ -229,6 +229,24 @@
     return { dbUrl: p.d || '', code: p.c || '', wa: { phoneId: p.p || '', token: p.t || '', template: p.n || 'mission_assigned', lang: p.l || 'en' }, people: people };
   }
 
+  // Invite code (MB3): just the database address and family code, so it is safe to send to relatives. It never carries WhatsApp keys.
+  function encodeInvite(dbUrl, code) { return 'MB3:' + b64enc(JSON.stringify({ d: dbUrl, c: code })); }
+  function decodeInvite(text) {
+    var s = String(text || ''), i = s.indexOf('MB3:');
+    if (i === -1) throw new Error('That is not a family invite');
+    s = s.slice(i + 4).replace(/[^A-Za-z0-9+\/=_-][\s\S]*$/, '');
+    var p;
+    try { p = JSON.parse(b64dec(s)); } catch (e) { throw new Error('The invite is damaged. Copy the whole message again.'); }
+    if (!p || !p.d || !p.c) throw new Error('The invite is incomplete. Copy the whole message again.');
+    return { dbUrl: String(p.d), code: String(p.c) };
+  }
+  // A unique id for a new family member, from their name.
+  function personId(name, taken) {
+    var base = String(name || '').toLowerCase().replace(/[^a-z0-9]+/g, '').slice(0, 12) || 'm', id = base, n = 2;
+    while (taken.indexOf(id) !== -1) id = base + n++;
+    return id;
+  }
+
   function validateConfig(cfg) {
     if (!/^https:\/\/[^\s]+/.test(cfg.dbUrl || '')) return 'Database URL must start with https://';
     if (!cfg.code || cfg.code.length < 8) return 'Family code must be at least 8 characters';
@@ -382,7 +400,7 @@
     STATUS: STATUS, DEFAULT_PEOPLE: DEFAULT_PEOPLE, CITIES: CITIES, distKm: distKm, nearestCity: nearestCity, clonePeople: clonePeople, personById: personById, nameOf: nameOf,
     digits: digits, normalizePhone: normalizePhone, isArchived: isArchived, phoneOk: phoneOk, formatPhone: formatPhone, cleanParam: cleanParam, starsText: starsText, formatDue: formatDue,
     makeMission: makeMission, hasReward: hasReward, rewardText: rewardText, wallet: wallet, transition: transition, can: can, filterMissions: filterMissions, sortMissions: sortMissions, counts: counts,
-    encodeSetup: encodeSetup, decodeSetup: decodeSetup, validateConfig: validateConfig, randomCode: randomCode,
+    encodeSetup: encodeSetup, decodeSetup: decodeSetup, encodeInvite: encodeInvite, decodeInvite: decodeInvite, personId: personId, validateConfig: validateConfig, randomCode: randomCode,
     parseReleases: parseReleases, pickUpdate: pickUpdate, backupsToPrune: backupsToPrune, todayKey: todayKey,
     buildTemplatePayload: buildTemplatePayload, sendWhatsApp: sendWhatsApp, friendlyWaError: friendlyWaError, makeApi: makeApi
   };
